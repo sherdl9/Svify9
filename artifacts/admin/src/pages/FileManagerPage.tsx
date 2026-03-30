@@ -33,6 +33,20 @@ interface ContextMenu {
   entry: Entry;
 }
 
+interface ZipProgress {
+  percent: number;
+  processedBytes: number;
+  totalBytes: number;
+  bytesPerSec: number;
+  currentFile: string;
+  processedEntries: number;
+  totalEntries: number;
+  phase: "running" | "done" | "error";
+  archiveName: string;
+  doneInfo?: { archiveName: string; size: number; sizeHuman: string; path: string };
+  errorMsg?: string;
+}
+
 const LANG_MAP: Record<string, string> = {
   ".js": "javascript", ".jsx": "javascript", ".ts": "typescript", ".tsx": "typescript",
   ".json": "json", ".html": "html", ".css": "css", ".scss": "scss",
@@ -105,6 +119,7 @@ export default function FileManagerPage() {
   const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
   const [zipping, setZipping] = useState(false);
   const [unzipping, setUnzipping] = useState<string | null>(null);
+  const [zipProgress, setZipProgress] = useState<ZipProgress | null>(null);
 
   const flash = (text: string, type: "success" | "error" = "success") => {
     setMsg({ text, type });
@@ -224,33 +239,78 @@ export default function FileManagerPage() {
       .catch(e => flash(e.message, "error"));
   };
 
-  const zipDownload = async (fileNames: string[], archiveName = "archive.zip") => {
+  const fmtSpeed = (bps: number): string => {
+    if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(1)} MB/s`;
+    if (bps >= 1024) return `${(bps / 1024).toFixed(0)} KB/s`;
+    return `${bps} B/s`;
+  };
+
+  const fmtBytes = (b: number): string => {
+    if (b >= 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
+    if (b >= 1024) return `${(b / 1024).toFixed(0)} KB`;
+    return `${b} B`;
+  };
+
+  const zipCompress = async (fileNames: string[], archiveName = "archive.zip") => {
+    const safeName = archiveName.replace(/\.zip$/i, "") + ".zip";
     setZipping(true);
+    setZipProgress({
+      percent: 0, processedBytes: 0, totalBytes: 0, bytesPerSec: 0,
+      currentFile: "", processedEntries: 0, totalEntries: 0,
+      phase: "running", archiveName: safeName,
+    });
     try {
       const token = getToken();
       const paths = fileNames.map(n => path === "/" ? `/${n}` : `${path}/${n}`);
       const res = await fetch("/api/admin/files/zip", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ paths, archiveName }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ paths, archiveName: safeName, destDir: path }),
       });
-      if (!res.ok) {
+      if (!res.ok || !res.body) {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || `HTTP ${res.status}`);
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = archiveName;
-      a.click();
-      URL.revokeObjectURL(url);
-      flash(`Downloaded "${archiveName}"`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const ev = JSON.parse(line);
+            if (ev.type === "start") {
+              setZipProgress(p => p ? { ...p, totalEntries: ev.totalEntries, totalBytes: ev.totalBytes } : p);
+            } else if (ev.type === "progress") {
+              setZipProgress(p => p ? {
+                ...p,
+                percent: ev.percent,
+                processedBytes: ev.processedBytes,
+                totalBytes: ev.totalBytes,
+                bytesPerSec: ev.bytesPerSec,
+                currentFile: ev.currentFile,
+                processedEntries: ev.processedEntries,
+                totalEntries: ev.totalEntries,
+              } : p);
+            } else if (ev.type === "done") {
+              setZipProgress(p => p ? {
+                ...p, percent: 100, phase: "done",
+                doneInfo: { archiveName: ev.archiveName, size: ev.size, sizeHuman: ev.sizeHuman, path: ev.path },
+              } : p);
+              load(path);
+            } else if (ev.type === "error") {
+              setZipProgress(p => p ? { ...p, phase: "error", errorMsg: ev.message } : p);
+            }
+          } catch {}
+        }
+      }
     } catch (e: any) {
-      flash(e.message, "error");
+      setZipProgress(p => p ? { ...p, phase: "error", errorMsg: e.message } : p);
     } finally {
       setZipping(false);
     }
@@ -460,9 +520,9 @@ export default function FileManagerPage() {
                 const name = selectedNames.length === 1
                   ? selectedNames[0].replace(/\.[^.]+$/, "") + ".zip"
                   : "selection.zip";
-                zipDownload(selectedNames, name);
+                zipCompress(selectedNames, name);
               } else {
-                zipDownload(allNames, "all-files.zip");
+                zipCompress(allNames, "all-files.zip");
               }
             }}
             disabled={zipping || allNames.length === 0}
@@ -801,8 +861,7 @@ export default function FileManagerPage() {
           <button
             onClick={() => {
               const n = contextMenu.entry.name;
-              const ep = path === "/" ? `/${n}` : `${path}/${n}`;
-              zipDownload([n], n.replace(/\.[^.]+$/, "") + ".zip");
+              zipCompress([n], n.replace(/\.[^.]+$/, "") + ".zip");
               setContextMenu(null);
             }}
             disabled={zipping}
@@ -835,6 +894,123 @@ export default function FileManagerPage() {
             <Trash2 className="w-3.5 h-3.5" />
             Delete
           </button>
+        </div>
+      )}
+
+      {/* ZIP Compression Progress Modal */}
+      {zipProgress && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+          <div className="bg-[#151515] border border-white/10 rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl">
+            {/* Header */}
+            <div className="flex items-center gap-3 mb-5">
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                zipProgress.phase === "done" ? "bg-emerald-500/20" :
+                zipProgress.phase === "error" ? "bg-red-500/20" : "bg-amber-500/20"
+              }`}>
+                {zipProgress.phase === "done"
+                  ? <Check className="w-5 h-5 text-emerald-400" />
+                  : zipProgress.phase === "error"
+                  ? <AlertTriangle className="w-5 h-5 text-red-400" />
+                  : <FileArchive className="w-5 h-5 text-amber-400 animate-pulse" />
+                }
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-white truncate">
+                  {zipProgress.phase === "done" ? "Compression complete" :
+                   zipProgress.phase === "error" ? "Compression failed" :
+                   `Compressing to ${zipProgress.archiveName}`}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {zipProgress.phase === "done" && zipProgress.doneInfo
+                    ? `Saved as ${zipProgress.doneInfo.archiveName} in ${zipProgress.doneInfo.path.split("/").slice(0, -1).join("/") || "/"}`
+                    : zipProgress.phase === "error" ? zipProgress.errorMsg
+                    : `${zipProgress.archiveName}`}
+                </p>
+              </div>
+            </div>
+
+            {/* Progress bar */}
+            <div className="mb-4">
+              <div className="flex items-center justify-between text-xs text-slate-500 mb-1.5">
+                <span>{zipProgress.phase === "done" ? "100%" : `${zipProgress.percent}%`}</span>
+                <span className="tabular-nums">
+                  {zipProgress.phase === "done" && zipProgress.doneInfo
+                    ? zipProgress.doneInfo.sizeHuman
+                    : zipProgress.processedEntries > 0 || zipProgress.phase === "done"
+                    ? `${zipProgress.processedEntries} / ${zipProgress.totalEntries} files`
+                    : "Starting…"}
+                </span>
+              </div>
+              <div className="h-2 bg-white/5 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    zipProgress.phase === "done" ? "bg-emerald-500" :
+                    zipProgress.phase === "error" ? "bg-red-500" :
+                    "bg-gradient-to-r from-amber-500 to-pink-500"
+                  }`}
+                  style={{ width: `${zipProgress.phase === "done" ? 100 : zipProgress.percent}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Stats row */}
+            {zipProgress.phase === "running" && (
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                <div className="bg-white/4 rounded-lg px-3 py-2 text-center">
+                  <div className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Speed</div>
+                  <div className="text-sm font-semibold text-white tabular-nums">
+                    {zipProgress.bytesPerSec > 0 ? fmtSpeed(zipProgress.bytesPerSec) : "—"}
+                  </div>
+                </div>
+                <div className="bg-white/4 rounded-lg px-3 py-2 text-center">
+                  <div className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Output</div>
+                  <div className="text-sm font-semibold text-white tabular-nums">
+                    {zipProgress.processedBytes > 0 ? fmtBytes(zipProgress.processedBytes) : "—"}
+                  </div>
+                </div>
+                <div className="bg-white/4 rounded-lg px-3 py-2 text-center">
+                  <div className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Input</div>
+                  <div className="text-sm font-semibold text-white tabular-nums">
+                    {zipProgress.totalBytes > 0 ? fmtBytes(zipProgress.totalBytes) : "—"}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Done stats row */}
+            {zipProgress.phase === "done" && zipProgress.doneInfo && (
+              <div className="grid grid-cols-2 gap-2 mb-4">
+                <div className="bg-emerald-500/8 border border-emerald-500/15 rounded-lg px-3 py-2 text-center">
+                  <div className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Final Size</div>
+                  <div className="text-sm font-semibold text-emerald-400 tabular-nums">{zipProgress.doneInfo.sizeHuman}</div>
+                </div>
+                <div className="bg-white/4 rounded-lg px-3 py-2 text-center">
+                  <div className="text-[10px] text-slate-500 mb-0.5 uppercase tracking-wide">Files Packed</div>
+                  <div className="text-sm font-semibold text-white tabular-nums">{zipProgress.totalEntries}</div>
+                </div>
+              </div>
+            )}
+
+            {/* Current file */}
+            {zipProgress.phase === "running" && zipProgress.currentFile && (
+              <div className="flex items-center gap-2 px-3 py-2 bg-white/3 rounded-lg mb-4">
+                <File className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
+                <span className="text-xs text-slate-400 truncate font-mono">{zipProgress.currentFile}</span>
+              </div>
+            )}
+
+            {/* Action buttons */}
+            {(zipProgress.phase === "done" || zipProgress.phase === "error") && (
+              <div className="flex justify-end">
+                <button
+                  onClick={() => setZipProgress(null)}
+                  className="px-4 py-1.5 rounded-lg bg-white/8 hover:bg-white/12 text-slate-300 text-sm transition"
+                >
+                  Close
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
