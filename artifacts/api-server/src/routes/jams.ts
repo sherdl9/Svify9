@@ -12,7 +12,7 @@ const router: IRouter = Router();
 // Maps jamId → set of active SSE response objects
 const sseClients = new Map<string, Set<Response>>();
 
-function broadcastToJam(jamId: string, event: { type: string; data: unknown }) {
+function broadcastToJam(jamId: string, event: { type: string; data: unknown; sentAt?: number }) {
   const clients = sseClients.get(jamId);
   if (!clients || clients.size === 0) return;
   const payload = `data: ${JSON.stringify(event)}\n\n`;

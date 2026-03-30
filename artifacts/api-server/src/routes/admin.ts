@@ -75,7 +75,8 @@ router.get("/admin/users", requireAdmin, async (req, res) => {
 // GET /api/admin/users/:id
 router.get("/admin/users/:id", requireAdmin, async (req, res) => {
   try {
-    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.params.id)).limit(1);
+    const userId = req.params.id as string;
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
     if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
     // Active sessions
@@ -96,7 +97,7 @@ router.get("/admin/users/:id", requireAdmin, async (req, res) => {
 // PATCH /api/admin/users/:id
 router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
     const {
       displayName, username, email, isPremium, status, suspensionReason, suspendedUntil,
       role, warnCount, resetPassword,
@@ -154,7 +155,7 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
 // DELETE /api/admin/users/:id — delete account + all sessions
 router.delete("/admin/users/:id", requireAdmin, async (req, res) => {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
     const [user] = await db.select({ displayName: usersTable.displayName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, id)).limit(1);
     if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
@@ -171,8 +172,9 @@ router.delete("/admin/users/:id", requireAdmin, async (req, res) => {
 // DELETE /api/admin/users/:id/sessions — revoke all sessions
 router.delete("/admin/users/:id/sessions", requireAdmin, async (req, res) => {
   try {
-    await db.delete(sessionsTable).where(eq(sessionsTable.userId, req.params.id));
-    await writeAdminLog("revoke_sessions", req.params.id, {}, getIp(req));
+    const uid = req.params.id as string;
+    await db.delete(sessionsTable).where(eq(sessionsTable.userId, uid));
+    await writeAdminLog("revoke_sessions", uid, {}, getIp(req));
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -182,13 +184,14 @@ router.delete("/admin/users/:id/sessions", requireAdmin, async (req, res) => {
 // POST /api/admin/users/:id/warn
 router.post("/admin/users/:id/warn", requireAdmin, async (req, res) => {
   try {
+    const uid = req.params.id as string;
     const { reason } = req.body;
-    const [user] = await db.select({ warnCount: usersTable.warnCount }).from(usersTable).where(eq(usersTable.id, req.params.id)).limit(1);
+    const [user] = await db.select({ warnCount: usersTable.warnCount }).from(usersTable).where(eq(usersTable.id, uid)).limit(1);
     if (!user) { res.status(404).json({ error: "User not found" }); return; }
 
     const newCount = (user.warnCount || 0) + 1;
-    await db.update(usersTable).set({ warnCount: newCount }).where(eq(usersTable.id, req.params.id));
-    await writeAdminLog("warn_user", req.params.id, { reason, warnCount: newCount }, getIp(req));
+    await db.update(usersTable).set({ warnCount: newCount }).where(eq(usersTable.id, uid));
+    await writeAdminLog("warn_user", uid, { reason, warnCount: newCount }, getIp(req));
     res.json({ ok: true, warnCount: newCount });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -212,7 +215,7 @@ router.get("/admin/settings", requireAdmin, async (req, res) => {
 // PUT /api/admin/settings/:key
 router.put("/admin/settings/:key", requireAdmin, async (req, res) => {
   try {
-    const { key } = req.params;
+    const key = req.params.key as string;
     const { value } = req.body;
     if (value === undefined) { res.status(400).json({ error: "value is required" }); return; }
 

@@ -22,7 +22,8 @@ pnpm workspace monorepo using TypeScript. Contains Svify — a Spotify clone mus
 ```text
 artifacts-monorepo/
 ├── artifacts/
-│   ├── api-server/         # Express API server
+│   ├── api-server/         # Express API server (port from $PORT, dev binds 8080)
+│   ├── admin/              # Svify Admin Panel (React + Vite)
 │   └── svify/              # Svify React frontend (Spotify clone)
 ├── lib/                    # Shared libraries
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
@@ -31,6 +32,8 @@ artifacts-monorepo/
 │   └── db/                 # Drizzle ORM schema + DB connection
 ├── scripts/
 │   └── src/seed.ts         # Database seeder (22 artists, 65 songs, 20 albums, 16 playlists)
+├── svify.db                # SQLite database (used by API server via SQLITE_PATH env)
+└── svify.sql               # Full SQL schema dump (for reference/restore)
 ```
 
 ## Svify — Music Streaming App
@@ -90,8 +93,21 @@ All endpoints prefixed with `/api`:
 - `GET /api/playlists/:id` — Playlist with songs
 - `GET /api/search?q=` — Search across songs, artists, albums, playlists
 
+## Admin Panel
+
+URL: `/admin/`
+Default credentials: `svifyadmin` / `SvifyAdmin123!`
+Features: user management (view/edit/suspend/delete/warn), app settings, database export/import, admin log, system restart.
+
+## Database
+
+- Path: `/home/runner/workspace/svify.db` (set via `SQLITE_PATH` env var in api-server's dev script)
+- The api-server `package.json` dev script exports `SQLITE_PATH=/home/runner/workspace/svify.db`
+- Schema managed by Drizzle ORM (`lib/db/`)
+- Run migrations: `pnpm --filter @workspace/db run push`
+
 ## Seeding
 
-Run: `pnpm --filter @workspace/scripts run seed`
+Run: `SQLITE_PATH=/home/runner/workspace/svify.db pnpm --filter @workspace/scripts run seed`
 
-Seeds 22 artists, 20 albums, 65 songs, 16 playlists.
+Seeds 22 artists, 20 albums, 65 songs, 16 playlists, 184 playlist-song associations.
