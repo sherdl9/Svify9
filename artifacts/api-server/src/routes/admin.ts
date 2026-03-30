@@ -91,6 +91,7 @@ router.get("/admin/users", requireAdmin, async (req, res) => {
       warnCount: usersTable.warnCount,
       lastIp: usersTable.lastIp,
       isSetupComplete: usersTable.isSetupComplete,
+      emailVerified: usersTable.emailVerified,
       lastSeenAt: usersTable.lastSeenAt,
       createdAt: usersTable.createdAt,
     }).from(usersTable);
@@ -151,6 +152,7 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
     if (username !== undefined) { updates.username = username.toLowerCase().trim(); changes.username = username; }
     if (email !== undefined) { updates.email = email.toLowerCase().trim(); changes.email = email; }
     if (avatarUrl !== undefined) { updates.avatarUrl = avatarUrl || ""; changes.avatarUrl = avatarUrl; }
+    if ((req.body as any).emailVerified !== undefined) { updates.emailVerified = Boolean((req.body as any).emailVerified); changes.emailVerified = Boolean((req.body as any).emailVerified); }
     if (isPremium !== undefined) { updates.isPremium = isPremium; changes.isPremium = isPremium; }
     if (role !== undefined && ["user", "admin"].includes(role)) { updates.role = role; changes.role = role; }
     if (warnCount !== undefined) { updates.warnCount = Number(warnCount); changes.warnCount = Number(warnCount); }

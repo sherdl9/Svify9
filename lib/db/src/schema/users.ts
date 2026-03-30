@@ -15,6 +15,7 @@ export const usersTable = sqliteTable("users", {
   warnCount: integer("warn_count").notNull().default(0),
   lastIp: text("last_ip"),
   isSetupComplete: integer("is_setup_complete", { mode: "boolean" }).notNull().default(false),
+  emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
   resetToken: text("reset_token"),
   resetTokenExpiresAt: integer("reset_token_expires_at", { mode: "timestamp" }),
   lastSeenAt: integer("last_seen_at", { mode: "timestamp" }).$defaultFn(() => new Date()),

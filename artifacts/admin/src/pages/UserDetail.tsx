@@ -3,7 +3,8 @@ import { useLocation, useParams } from "wouter";
 import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser } from "@/lib/api";
 import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
-  User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon
+  User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon,
+  CheckCircle2, MailX
 } from "lucide-react";
 
 interface SessionData {
@@ -29,6 +30,7 @@ interface UserData {
   lastIp: string | null;
   lastSeenAt: string | null;
   createdAt: string | null;
+  emailVerified: boolean;
   bio: string | null;
   resetToken: string | null;
   resetTokenExpiresAt: string | null;
@@ -97,6 +99,7 @@ export default function UserDetail() {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
+  const [emailVerified, setEmailVerified] = useState(false);
   const [suspensionReason, setSuspensionReason] = useState("");
   const [suspendedUntil, setSuspendedUntil] = useState("");
   const [warnReason, setWarnReason] = useState("");
@@ -119,6 +122,7 @@ export default function UserDetail() {
       setUsername(data.username || "");
       setEmail(data.email || "");
       setAvatarUrl(data.avatarUrl || "");
+      setEmailVerified(data.emailVerified || false);
       setSuspensionReason(data.suspensionReason || "");
       setSuspendedUntil(data.suspendedUntil ? new Date(data.suspendedUntil).toISOString().split("T")[0] : "");
 
@@ -144,7 +148,7 @@ export default function UserDetail() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const updates: any = { isPremium, role, status, displayName, username, email, avatarUrl };
+      const updates: any = { isPremium, role, status, displayName, username, email, avatarUrl, emailVerified };
       if (status === "suspended") {
         updates.suspensionReason = suspensionReason;
         updates.suspendedUntil = suspendedUntil || null;
@@ -248,6 +252,11 @@ export default function UserDetail() {
           <Field label="Role" value={user.role} />
           <Field label="Premium" value={user.isPremium ? "Yes" : "No"} />
           <Field label="Warn Count" value={user.warnCount} />
+          <Field label="Email" value={
+            user.emailVerified
+              ? <span className="flex items-center gap-1 text-emerald-400"><CheckCircle2 className="w-3.5 h-3.5" /> Verified</span>
+              : <span className="flex items-center gap-1 text-slate-600"><MailX className="w-3.5 h-3.5" /> Unverified</span>
+          } />
           <Field label="Last IP" value={<span className="font-mono text-xs">{user.lastIp}</span>} />
           <Field label="Last Seen" value={user.lastSeenAt ? new Date(user.lastSeenAt).toLocaleString() : null} />
           {user.status === "suspended" && <>
@@ -417,7 +426,7 @@ export default function UserDetail() {
           </>}
         </div>
 
-        <div className="flex items-center gap-3 mt-4">
+        <div className="flex items-center gap-5 mt-4 flex-wrap">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -426,6 +435,15 @@ export default function UserDetail() {
               className="w-4 h-4 rounded accent-emerald-500"
             />
             <span className="text-sm text-slate-300 flex items-center gap-1.5"><Crown className="w-3.5 h-3.5 text-yellow-400" /> Premium</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={emailVerified}
+              onChange={e => setEmailVerified(e.target.checked)}
+              className="w-4 h-4 rounded accent-emerald-500"
+            />
+            <span className="text-sm text-slate-300 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Email Verified</span>
           </label>
         </div>
 
