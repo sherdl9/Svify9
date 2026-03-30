@@ -1,0 +1,14 @@
+packages:
+  "zustand": "Global state management for the music player"
+  "framer-motion": "Smooth entry animations and micro-interactions"
+  "date-fns": "For formatting durations and dates"
+  "lucide-react": "Icons (already in base but ensuring availability)"
+  "clsx": "Utility for constructing className strings conditionally"
+  "tailwind-merge": "Utility for merging tailwind classes without style conflicts"
+
+images: []
+
+notes:
+  - Using Zustand for global player state to sync the bottom bar with main content
+  - Using standard input[type=range] for volume and seek bars for zero-dependency robust sliders
+  - API endpoints follow the generated `@workspace/api-client-react` hooks

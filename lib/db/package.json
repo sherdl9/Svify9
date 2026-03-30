@@ -8,18 +8,19 @@
     "./schema": "./src/schema/index.ts"
   },
   "scripts": {
-    "push": "drizzle-kit push --config ./drizzle.config.ts",
-    "push-force": "drizzle-kit push --force --config ./drizzle.config.ts"
+    "push": "drizzle-kit push --config ./drizzle.config.ts && node dump.mjs",
+    "push-force": "drizzle-kit push --force --config ./drizzle.config.ts && node dump.mjs",
+    "dump": "node dump.mjs"
   },
   "dependencies": {
+    "better-sqlite3": "^12.8.0",
     "drizzle-orm": "catalog:",
     "drizzle-zod": "^0.8.3",
-    "pg": "^8.20.0",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "catalog:",
-    "@types/pg": "^8.18.0",
     "drizzle-kit": "^0.31.9"
   }
 }

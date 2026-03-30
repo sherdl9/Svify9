@@ -1,0 +1,346 @@
+import { Router, type IRouter } from "express";
+import bcrypt from "bcryptjs";
+import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable } from "@workspace/db";
+import { eq, desc, like, or, count } from "drizzle-orm";
+import { requireAdmin } from "../middleware/requireAdmin";
+import { readFileSync, writeFileSync } from "fs";
+import { resolve } from "path";
+import { execSync } from "child_process";
+
+const router: IRouter = Router();
+
+const SQL_PATH = resolve(process.cwd(), "../../svify.sql");
+const DB_PATH = process.env.SQLITE_PATH || resolve(process.cwd(), "../../svify.db");
+
+async function writeAdminLog(action: string, targetUserId: string | null, details: object, ip: string) {
+  await db.insert(adminLogTable).values({
+    action,
+    targetUserId: targetUserId ?? undefined,
+    details: JSON.stringify(details),
+    ipAddress: ip,
+    createdAt: new Date(),
+  });
+}
+
+function getIp(req: any): string {
+  return (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "";
+}
+
+// ── Users ──────────────────────────────────────────────────────────────────
+
+// GET /api/admin/users
+router.get("/admin/users", requireAdmin, async (req, res) => {
+  try {
+    const search = (req.query.search as string) || "";
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+    const offset = (page - 1) * limit;
+
+    let query = db.select({
+      id: usersTable.id,
+      email: usersTable.email,
+      displayName: usersTable.displayName,
+      username: usersTable.username,
+      avatarUrl: usersTable.avatarUrl,
+      role: usersTable.role,
+      isPremium: usersTable.isPremium,
+      status: usersTable.status,
+      suspendedUntil: usersTable.suspendedUntil,
+      suspensionReason: usersTable.suspensionReason,
+      warnCount: usersTable.warnCount,
+      lastIp: usersTable.lastIp,
+      isSetupComplete: usersTable.isSetupComplete,
+      lastSeenAt: usersTable.lastSeenAt,
+      createdAt: usersTable.createdAt,
+    }).from(usersTable);
+
+    if (search) {
+      query = query.where(or(
+        like(usersTable.email, `%${search}%`),
+        like(usersTable.displayName, `%${search}%`),
+        like(usersTable.username, `%${search}%`),
+      )) as typeof query;
+    }
+
+    const users = await query.limit(limit).offset(offset).orderBy(desc(usersTable.createdAt));
+    const [{ total }] = await db.select({ total: count() }).from(usersTable);
+
+    res.json({ users, total, page, limit, pages: Math.ceil(total / limit) });
+  } catch (err) {
+    req.log.error({ err }, "Admin list users error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// GET /api/admin/users/:id
+router.get("/admin/users/:id", requireAdmin, async (req, res) => {
+  try {
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.params.id)).limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+    // Active sessions
+    const sessions = await db
+      .select({ id: sessionsTable.id, ipAddress: sessionsTable.ipAddress, userAgent: sessionsTable.userAgent, createdAt: sessionsTable.createdAt, expiresAt: sessionsTable.expiresAt })
+      .from(sessionsTable)
+      .where(eq(sessionsTable.userId, user.id))
+      .orderBy(desc(sessionsTable.createdAt))
+      .limit(20);
+
+    const { passwordHash, resetToken, ...safeUser } = user;
+    res.json({ ...safeUser, sessions });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// PATCH /api/admin/users/:id
+router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      displayName, username, email, isPremium, status, suspensionReason, suspendedUntil,
+      role, warnCount, resetPassword,
+    } = req.body;
+
+    const updates: Partial<typeof usersTable.$inferInsert> = {};
+    const changes: Record<string, any> = {};
+
+    if (displayName !== undefined) { updates.displayName = displayName; changes.displayName = displayName; }
+    if (username !== undefined) { updates.username = username.toLowerCase().trim(); changes.username = username; }
+    if (email !== undefined) { updates.email = email.toLowerCase().trim(); changes.email = email; }
+    if (isPremium !== undefined) { updates.isPremium = isPremium; changes.isPremium = isPremium; }
+    if (role !== undefined && ["user", "admin"].includes(role)) { updates.role = role; changes.role = role; }
+    if (warnCount !== undefined) { updates.warnCount = Number(warnCount); changes.warnCount = Number(warnCount); }
+
+    if (status !== undefined) {
+      updates.status = status;
+      changes.status = status;
+      if (status === "suspended") {
+        updates.suspensionReason = suspensionReason || null;
+        updates.suspendedUntil = suspendedUntil ? new Date(suspendedUntil) : null;
+        changes.suspensionReason = suspensionReason;
+      } else if (status === "active") {
+        updates.suspensionReason = null;
+        updates.suspendedUntil = null;
+      }
+    }
+
+    if (resetPassword) {
+      const { v4: uuidv4 } = await import("uuid");
+      const resetToken = uuidv4();
+      const resetTokenExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
+      updates.resetToken = resetToken;
+      updates.resetTokenExpiresAt = resetTokenExpiresAt;
+      changes.resetPasswordToken = resetToken;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "No valid fields to update" });
+      return;
+    }
+
+    await db.update(usersTable).set(updates).where(eq(usersTable.id, id));
+    await writeAdminLog("update_user", id, changes, getIp(req));
+
+    const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
+    const { passwordHash, resetToken, ...safeUser } = updated;
+    res.json(safeUser);
+  } catch (err) {
+    req.log.error({ err }, "Admin update user error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// DELETE /api/admin/users/:id — delete account + all sessions
+router.delete("/admin/users/:id", requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const [user] = await db.select({ displayName: usersTable.displayName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, id)).limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+    await db.delete(sessionsTable).where(eq(sessionsTable.userId, id));
+    await db.delete(usersTable).where(eq(usersTable.id, id));
+    await writeAdminLog("delete_user", id, { displayName: user.displayName, email: user.email }, getIp(req));
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// DELETE /api/admin/users/:id/sessions — revoke all sessions
+router.delete("/admin/users/:id/sessions", requireAdmin, async (req, res) => {
+  try {
+    await db.delete(sessionsTable).where(eq(sessionsTable.userId, req.params.id));
+    await writeAdminLog("revoke_sessions", req.params.id, {}, getIp(req));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// POST /api/admin/users/:id/warn
+router.post("/admin/users/:id/warn", requireAdmin, async (req, res) => {
+  try {
+    const { reason } = req.body;
+    const [user] = await db.select({ warnCount: usersTable.warnCount }).from(usersTable).where(eq(usersTable.id, req.params.id)).limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+    const newCount = (user.warnCount || 0) + 1;
+    await db.update(usersTable).set({ warnCount: newCount }).where(eq(usersTable.id, req.params.id));
+    await writeAdminLog("warn_user", req.params.id, { reason, warnCount: newCount }, getIp(req));
+    res.json({ ok: true, warnCount: newCount });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ── App Settings ───────────────────────────────────────────────────────────
+
+// GET /api/admin/settings
+router.get("/admin/settings", requireAdmin, async (req, res) => {
+  try {
+    const settings = await db.select().from(appSettingsTable);
+    const map: Record<string, string> = {};
+    for (const s of settings) map[s.key] = s.value;
+    res.json(map);
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// PUT /api/admin/settings/:key
+router.put("/admin/settings/:key", requireAdmin, async (req, res) => {
+  try {
+    const { key } = req.params;
+    const { value } = req.body;
+    if (value === undefined) { res.status(400).json({ error: "value is required" }); return; }
+
+    await db
+      .insert(appSettingsTable)
+      .values({ key, value: String(value), updatedAt: new Date() })
+      .onConflictDoUpdate({ target: appSettingsTable.key, set: { value: String(value), updatedAt: new Date() } });
+
+    await writeAdminLog("update_setting", null, { key, value }, getIp(req));
+    res.json({ ok: true, key, value: String(value) });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ── Admin Log ──────────────────────────────────────────────────────────────
+
+// GET /api/admin/log
+router.get("/admin/log", requireAdmin, async (req, res) => {
+  try {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Number(req.query.limit) || 50);
+    const offset = (page - 1) * limit;
+
+    const logs = await db
+      .select()
+      .from(adminLogTable)
+      .orderBy(desc(adminLogTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const [{ total }] = await db.select({ total: count() }).from(adminLogTable);
+    res.json({ logs, total, page, limit });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ── Database Management ────────────────────────────────────────────────────
+
+// GET /api/admin/db/export — download svify.sql
+router.get("/admin/db/export", requireAdmin, async (req, res) => {
+  try {
+    // Regenerate the dump first
+    try {
+      const dumpScript = resolve(process.cwd(), "../../lib/db/dump.mjs");
+      execSync(`node ${dumpScript}`, { env: { ...process.env, SQLITE_PATH: DB_PATH } });
+    } catch (e) {
+      req.log.warn({ e }, "Dump script failed, serving existing svify.sql");
+    }
+
+    res.setHeader("Content-Type", "text/plain");
+    res.setHeader("Content-Disposition", `attachment; filename="svify-${new Date().toISOString().split("T")[0]}.sql"`);
+    res.sendFile(SQL_PATH);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to export database" });
+  }
+});
+
+// POST /api/admin/db/import — upload and apply a .sql file
+router.post("/admin/db/import", requireAdmin, async (req, res) => {
+  try {
+    let sql = "";
+    await new Promise<void>((resolve, reject) => {
+      req.setEncoding("utf8");
+      req.on("data", (chunk: string) => { sql += chunk; });
+      req.on("end", resolve);
+      req.on("error", reject);
+    });
+
+    if (!sql.trim()) {
+      res.status(400).json({ error: "Empty SQL file" });
+      return;
+    }
+
+    if (!sql.includes("BEGIN TRANSACTION") && !sql.includes("CREATE TABLE")) {
+      res.status(400).json({ error: "File does not appear to be a valid Svify SQL dump" });
+      return;
+    }
+
+    // Save and apply
+    writeFileSync(SQL_PATH, sql, "utf8");
+
+    const Database = (await import("better-sqlite3")).default;
+    const sqliteDb = new Database(DB_PATH);
+    sqliteDb.exec(sql);
+    sqliteDb.close();
+
+    await writeAdminLog("db_import", null, { bytes: sql.length }, getIp(req));
+    res.json({ ok: true, bytes: sql.length });
+  } catch (err: any) {
+    req.log.error({ err }, "DB import error");
+    res.status(500).json({ error: "Import failed: " + (err?.message || "Unknown error") });
+  }
+});
+
+// POST /api/admin/db/vacuum — clean and vacuum the SQLite database
+router.post("/admin/db/vacuum", requireAdmin, async (req, res) => {
+  try {
+    const Database = (await import("better-sqlite3")).default;
+    const sqliteDb = new Database(DB_PATH);
+    const before = sqliteDb.pragma("page_count", { simple: true }) as number * (sqliteDb.pragma("page_size", { simple: true }) as number);
+    sqliteDb.exec("VACUUM");
+    sqliteDb.exec("ANALYZE");
+    const after = sqliteDb.pragma("page_count", { simple: true }) as number * (sqliteDb.pragma("page_size", { simple: true }) as number);
+    sqliteDb.close();
+    await writeAdminLog("db_vacuum", null, { bytesBefore: before, bytesAfter: after }, getIp(req));
+    res.json({ ok: true, bytesBefore: before, bytesAfter: after });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/admin/stats — quick overview
+router.get("/admin/stats", requireAdmin, async (req, res) => {
+  try {
+    const [{ total }] = await db.select({ total: count() }).from(usersTable);
+    const [{ premium }] = await db.select({ premium: count() }).from(usersTable).where(eq(usersTable.isPremium, true));
+    const [{ suspended }] = await db.select({ suspended: count() }).from(usersTable).where(eq(usersTable.status, "suspended"));
+    const [{ activeSessions }] = await db.select({ activeSessions: count() }).from(sessionsTable).where(
+      eq(sessionsTable.expiresAt as any, new Date()) // just use raw count
+    );
+    const [{ sessionCount }] = await db.select({ sessionCount: count() }).from(sessionsTable);
+
+    res.json({ totalUsers: total, premiumUsers: premium, suspendedUsers: suspended, activeSessions: sessionCount });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+export default router;

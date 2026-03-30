@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Svify"
+version = "1.0.0"
+id = "artifacts/svify"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23610
+
+[services.development]
+run = "pnpm --filter @workspace/svify run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/svify", "run", "build" ]
+publicDir = "artifacts/svify/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23610"
+BASE_PATH = "/"

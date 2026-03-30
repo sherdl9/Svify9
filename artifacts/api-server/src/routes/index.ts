@@ -1,8 +1,42 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import authRouter from "./auth";
+import adminRouter from "./admin";
+import adminAuthRouter from "./adminAuth";
+import adminPanelRouter from "./adminPanel";
+import artistsRouter from "./artists";
+import albumsRouter from "./albums";
+import songsRouter from "./songs";
+import playlistsRouter from "./playlists";
+import foldersRouter from "./folders";
+import homeRouter from "./home";
+import usersRouter from "./users";
+import friendsRouter from "./friends";
+import jamsRouter from "./jams";
+import recentRouter from "./recent";
+import statsRouter from "./stats";
+import devicesRouter from "./devices";
+import fileManagerRouter from "./fileManager";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(authRouter);
+router.use(adminAuthRouter);
+router.use(adminPanelRouter);
+router.use(adminRouter);
+router.use(artistsRouter);
+router.use(albumsRouter);
+router.use(songsRouter);
+router.use(playlistsRouter);
+router.use(foldersRouter);
+router.use(homeRouter);
+router.use(usersRouter);
+router.use(friendsRouter);
+router.use(jamsRouter);
+router.use(recentRouter);
+router.use(statsRouter);
+router.use(devicesRouter);
+router.use(fileManagerRouter);
 
 export default router;

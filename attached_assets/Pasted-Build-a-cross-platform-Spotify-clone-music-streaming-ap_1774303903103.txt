@@ -1,0 +1,121 @@
+Build a cross-platform Spotify clone music streaming application that runs on Android, iOS, Windows, macOS, and TV platforms with the following specifications:
+
+Tech Stack:
+
+- Framework: React Native with Expo (for iOS & Android) + React Native for Web (for browser) + Electron (for Windows & macOS desktop apps) + React Native TVOS / Android TV support
+
+- Alternative: Use Flutter with a single codebase targeting iOS, Android, Windows, macOS, Linux, Web, and TV (Android TV / Apple TV)
+
+- Backend: Node.js with Express
+
+- Database: PostgreSQL (or Supabase for easy setup)
+
+- Authentication: JWT-based auth with login/signup (or Firebase Auth for cross-platform simplicity)
+
+- State Management: Zustand or Redux Toolkit
+
+- Audio: react-native-track-player (mobile) / Howler.js (web/desktop)
+
+Cross-Platform Requirements:
+
+1. Android — Full mobile experience with bottom tab navigation, gesture support, notification media controls, and background audio playback
+
+2. iOS — Full mobile experience with iOS-native feel, Control Center integration, AirPlay support, and background audio
+
+3. Windows — Desktop app (via Electron or Tauri) with three-column layout, system tray integration, media key support (play/pause/skip), and native window controls (minimize, maximize, close)
+
+4. macOS — Desktop app with macOS-native traffic light window buttons, Touch Bar support, menu bar controls, and AirPlay integration
+
+5. TV (Android TV / Apple TV / Fire TV) — 10-foot UI experience with D-pad/remote navigation, large album art focus, simplified interface with horizontal scrollable rows, and focus-based navigation highlights
+
+Responsive Layouts per Platform:
+
+- Mobile (iOS/Android): Bottom navigation tabs (Home, Search, Your Library), full-screen Now Playing view with swipe-down to dismiss, mini-player bar above tabs
+
+- Tablet: Two-column layout with sidebar + content, adaptive grid
+
+- Desktop (Windows/macOS): Three-column layout — left sidebar (library), center (main content feed), right sidebar (now playing). Persistent bottom player bar with full controls. Native window chrome (custom title bar with min/max/close buttons on Windows; traffic lights on macOS)
+
+- TV: Horizontal card rows with focus indicators, large text, simplified navigation, no keyboard input — voice search and remote-friendly UI
+
+UI/Design Requirements:
+
+- Dark theme with black (#000000) and dark gray (#121212, #181818, #242424) color palette
+
+- Spotify green accent color (#1ed760)
+
+- Font: Inter (or system font on native platforms)
+
+- Smooth hover effects (desktop), press/ripple effects (mobile), focus glow effects (TV)
+
+- Cards with album art, title, description, and floating green play button (hover on desktop, long-press on mobile, focus on TV)
+
+- Custom thin scrollbars on desktop, native scrolling on mobile
+
+Core Features (all platforms):
+
+1. User Authentication — Sign up, login, logout, profile management, OAuth (Google/Apple)
+
+2. Music Library — Browse songs, albums, artists, and playlists
+
+3. Search — Full-text search for songs, artists, albums, playlists; voice search on TV/mobile
+
+4. Playlists — Create, edit, delete playlists; add/remove songs; collaborative playlists
+
+5. Music Player — Play, pause, skip, previous, seek, volume, shuffle, repeat, crossfade
+
+6. Background Audio — Music continues playing when app is minimized (mobile), system media controls integration (all platforms)
+
+7. Offline Mode — Download songs/playlists for offline listening (mobile/desktop)
+
+8. Liked Songs — Save/unsave songs to a "Liked Songs" collection
+
+9. Browse/Discover — "Made for You", "Recently Played", genre browsing, charts
+
+10. Queue Management — View, reorder, and manage the play queue
+
+11. Push Notifications — New release alerts, playlist updates (mobile)
+
+12. Spotify Connect-like feature — Control playback on one device from another
+
+Platform-Specific Features:
+
+- Mobile: Swipe gestures, haptic feedback, share to social media, Car Mode, lock screen controls, widget support
+
+- Desktop: Keyboard shortcuts (Space=play/pause, Ctrl+→=skip), media key support, mini-player mode, system tray
+
+- TV: D-pad navigation, voice search, ambient/screensaver mode with album art, simplified 10-foot UI
+
+Database Models:
+
+- Users (id, username, email, password_hash, avatar_url, premium_status)
+
+- Songs (id, title, artist_id, album_id, duration, audio_url, cover_url)
+
+- Albums (id, title, artist_id, cover_url, release_date)
+
+- Artists (id, name, avatar_url, bio, monthly_listeners)
+
+- Playlists (id, name, user_id, cover_url, description, is_public)
+
+- PlaylistSongs (playlist_id, song_id, position, added_at)
+
+- LikedSongs (user_id, song_id, liked_at)
+
+- ListeningHistory (user_id, song_id, played_at, duration_listened)
+
+- Downloads (user_id, song_id, downloaded_at, file_path)
+
+Additional Details:
+
+- Seed the database with 50+ sample songs, 20+ artists, 15+ albums, and 10+ playlists with placeholder images from Pexels and sample/silent audio stubs
+
+- Use platform-appropriate icons (Font Awesome for web, SF Symbols for iOS, Material Icons for Android)
+
+- Implement smooth page transitions and animations (shared element transitions on mobile, fade/slide on desktop)
+
+- Player state persists across navigation and app restarts
+
+- Deep linking support (open specific songs/playlists via URL)
+
+- Accessibility: screen reader support, high contrast mode, scalable text on all platforms

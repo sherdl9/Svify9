@@ -1,22 +1,30 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Svify API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: artists
+    description: Artist operations
+  - name: albums
+    description: Album operations
+  - name: songs
+    description: Song operations
+  - name: playlists
+    description: Playlist operations
+  - name: player
+    description: Player state operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +32,216 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /artists:
+    get:
+      operationId: getArtists
+      tags: [artists]
+      summary: Get all artists
+      responses:
+        "200":
+          description: List of artists
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Artist"
+
+  /artists/{id}:
+    get:
+      operationId: getArtist
+      tags: [artists]
+      summary: Get artist by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Artist details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArtistDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /albums:
+    get:
+      operationId: getAlbums
+      tags: [albums]
+      summary: Get all albums
+      responses:
+        "200":
+          description: List of albums
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Album"
+
+  /albums/{id}:
+    get:
+      operationId: getAlbum
+      tags: [albums]
+      summary: Get album by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Album with songs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /songs:
+    get:
+      operationId: getSongs
+      tags: [songs]
+      summary: Get all songs
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of songs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Song"
+
+  /songs/{id}/like:
+    post:
+      operationId: likeSong
+      tags: [songs]
+      summary: Toggle like on a song
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Like toggled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeResponse"
+
+  /playlists:
+    get:
+      operationId: getPlaylists
+      tags: [playlists]
+      summary: Get all playlists
+      responses:
+        "200":
+          description: List of playlists
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Playlist"
+    post:
+      operationId: createPlaylist
+      tags: [playlists]
+      summary: Create a new playlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePlaylistInput"
+      responses:
+        "201":
+          description: Created playlist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Playlist"
+
+  /playlists/{id}:
+    get:
+      operationId: getPlaylist
+      tags: [playlists]
+      summary: Get playlist by ID with songs
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Playlist with songs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaylistDetail"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /home:
+    get:
+      operationId: getHomeData
+      tags: [playlists]
+      summary: Get home page data
+      responses:
+        "200":
+          description: Home page data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HomeData"
+
+  /search:
+    get:
+      operationId: search
+      tags: [songs]
+      summary: Search songs, artists, albums
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResults"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +252,234 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    Artist:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        avatarUrl:
+          type: string
+        monthlyListeners:
+          type: integer
+      required:
+        - id
+        - name
+        - avatarUrl
+        - monthlyListeners
+
+    ArtistDetail:
+      allOf:
+        - $ref: "#/components/schemas/Artist"
+        - type: object
+          properties:
+            bio:
+              type: string
+            albums:
+              type: array
+              items:
+                $ref: "#/components/schemas/Album"
+            topSongs:
+              type: array
+              items:
+                $ref: "#/components/schemas/Song"
+          required:
+            - bio
+            - albums
+            - topSongs
+
+    Album:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        artistId:
+          type: integer
+        artistName:
+          type: string
+        coverUrl:
+          type: string
+        releaseDate:
+          type: string
+        songCount:
+          type: integer
+      required:
+        - id
+        - title
+        - artistId
+        - artistName
+        - coverUrl
+        - releaseDate
+        - songCount
+
+    AlbumDetail:
+      allOf:
+        - $ref: "#/components/schemas/Album"
+        - type: object
+          properties:
+            songs:
+              type: array
+              items:
+                $ref: "#/components/schemas/Song"
+          required:
+            - songs
+
+    Song:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        artistId:
+          type: integer
+        artistName:
+          type: string
+        albumId:
+          type: integer
+        albumTitle:
+          type: string
+        coverUrl:
+          type: string
+        duration:
+          type: integer
+          description: Duration in seconds
+        liked:
+          type: boolean
+        audioUrl:
+          type: string
+      required:
+        - id
+        - title
+        - artistId
+        - artistName
+        - albumId
+        - albumTitle
+        - coverUrl
+        - duration
+        - liked
+        - audioUrl
+
+    LikeResponse:
+      type: object
+      properties:
+        liked:
+          type: boolean
+        songId:
+          type: integer
+      required:
+        - liked
+        - songId
+
+    Playlist:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        coverUrl:
+          type: string
+        description:
+          type: string
+        songCount:
+          type: integer
+        isPublic:
+          type: boolean
+      required:
+        - id
+        - name
+        - coverUrl
+        - description
+        - songCount
+        - isPublic
+
+    PlaylistDetail:
+      allOf:
+        - $ref: "#/components/schemas/Playlist"
+        - type: object
+          properties:
+            songs:
+              type: array
+              items:
+                $ref: "#/components/schemas/Song"
+          required:
+            - songs
+
+    CreatePlaylistInput:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        isPublic:
+          type: boolean
+      required:
+        - name
+
+    HomeData:
+      type: object
+      properties:
+        featuredPlaylists:
+          type: array
+          items:
+            $ref: "#/components/schemas/Playlist"
+        recentlyPlayed:
+          type: array
+          items:
+            $ref: "#/components/schemas/Song"
+        madeForYou:
+          type: array
+          items:
+            $ref: "#/components/schemas/Playlist"
+        topArtists:
+          type: array
+          items:
+            $ref: "#/components/schemas/Artist"
+        newReleases:
+          type: array
+          items:
+            $ref: "#/components/schemas/Album"
+      required:
+        - featuredPlaylists
+        - recentlyPlayed
+        - madeForYou
+        - topArtists
+        - newReleases
+
+    SearchResults:
+      type: object
+      properties:
+        songs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Song"
+        artists:
+          type: array
+          items:
+            $ref: "#/components/schemas/Artist"
+        albums:
+          type: array
+          items:
+            $ref: "#/components/schemas/Album"
+        playlists:
+          type: array
+          items:
+            $ref: "#/components/schemas/Playlist"
+      required:
+        - songs
+        - artists
+        - albums
+        - playlists

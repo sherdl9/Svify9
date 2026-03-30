@@ -1,0 +1,38 @@
+import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+
+export const usersTable = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().default(""),
+  passwordHash: text("password_hash").notNull().default(""),
+  displayName: text("display_name").notNull().default(""),
+  username: text("username").notNull().default(""),
+  avatarUrl: text("avatar_url").notNull().default(""),
+  role: text("role").notNull().default("user"),
+  isPremium: integer("is_premium", { mode: "boolean" }).notNull().default(false),
+  status: text("status").notNull().default("active"),
+  suspendedUntil: integer("suspended_until", { mode: "timestamp" }),
+  suspensionReason: text("suspension_reason"),
+  warnCount: integer("warn_count").notNull().default(0),
+  lastIp: text("last_ip"),
+  isSetupComplete: integer("is_setup_complete", { mode: "boolean" }).notNull().default(false),
+  resetToken: text("reset_token"),
+  resetTokenExpiresAt: integer("reset_token_expires_at", { mode: "timestamp" }),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
+  currentSongData: text("current_song_data"),
+  bio: text("bio"),
+  location: text("location"),
+  musicGenres: text("music_genres"),
+  favoriteArtists: text("favorite_artists"),
+  listeningMood: text("listening_mood"),
+  spotifyUrl: text("spotify_url"),
+  instagramUrl: text("instagram_url"),
+  twitterUrl: text("twitter_url"),
+  soundcloudUrl: text("soundcloud_url"),
+  youtubeUrl: text("youtube_url"),
+  websiteUrl: text("website_url"),
+  birthdate: text("birthdate"),
+  createdAt: integer("created_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
+  usernameChangeLog: text("username_change_log").default("[]"),
+});
+
+export type User = typeof usersTable.$inferSelect;
