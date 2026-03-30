@@ -98,6 +98,8 @@ export default function FileManagerPage() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteBulkConfirm, setDeleteBulkConfirm] = useState(false);
+  const [deletingBulk, setDeletingBulk] = useState(false);
 
   const [mkdirMode, setMkdirMode] = useState(false);
   const [mkdirName, setMkdirName] = useState("");
@@ -418,6 +420,25 @@ export default function FileManagerPage() {
     }
   };
 
+  const deleteSelected = async () => {
+    setDeletingBulk(true);
+    let failed = 0;
+    for (const name of selectedNames) {
+      const entryPath = path === "/" ? `/${name}` : `${path}/${name}`;
+      try {
+        await apiJSON(`${API_BASE}/files?path=${encodeURIComponent(entryPath)}`, { method: "DELETE" });
+        if (previewEntry?.name === name) { setPreviewEntry(null); setFullScreen(false); }
+      } catch {
+        failed++;
+      }
+    }
+    setSelected(new Set());
+    setDeleteBulkConfirm(false);
+    setDeletingBulk(false);
+    flash(failed === 0 ? `Deleted ${selectedNames.length} item${selectedNames.length > 1 ? "s" : ""}` : `Deleted with ${failed} error(s)`, failed > 0 ? "error" : "success");
+    load(path);
+  };
+
   const mkdir = async () => {
     if (!mkdirName.trim()) return;
     try {
@@ -529,15 +550,22 @@ export default function FileManagerPage() {
             <FileArchive className="w-3.5 h-3.5" />
             {zipping ? "Compressing…" : "Compress"}
           </button>
-          {selectedNames.length > 0 && (
-            <button
-              onClick={() => openMoveDialog(selectedNames)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition"
-            >
-              <FolderInput className="w-3.5 h-3.5" />
-              Move ({selectedNames.length})
-            </button>
-          )}
+          <button
+            onClick={() => openMoveDialog(selectedNames)}
+            disabled={selectedNames.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition disabled:opacity-40"
+          >
+            <FolderInput className="w-3.5 h-3.5" />
+            Move{selectedNames.length > 0 ? ` (${selectedNames.length})` : ""}
+          </button>
+          <button
+            onClick={() => setDeleteBulkConfirm(true)}
+            disabled={selectedNames.length === 0}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-red-500/20 hover:text-red-400 text-sm text-slate-300 transition disabled:opacity-40"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Delete{selectedNames.length > 0 ? ` (${selectedNames.length})` : ""}
+          </button>
           <button
             onClick={() => { setMkdirMode(true); setMkdirName(""); }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition"
@@ -1198,6 +1226,33 @@ export default function FileManagerPage() {
               >
                 <FolderInput className="w-3.5 h-3.5" />
                 Move Here
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk delete confirm dialog */}
+      {deleteBulkConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => !deletingBulk && setDeleteBulkConfirm(false)}>
+          <div className="bg-[#151515] border border-white/10 rounded-xl p-6 w-full max-w-sm mx-4 shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-8 h-8 rounded-full bg-red-500/20 flex items-center justify-center flex-shrink-0">
+                <AlertTriangle className="w-4 h-4 text-red-400" />
+              </div>
+              <h3 className="text-sm font-semibold text-white">Delete {selectedNames.length} item{selectedNames.length > 1 ? "s" : ""}?</h3>
+            </div>
+            <p className="text-xs text-slate-400 mb-3">The following will be permanently deleted and cannot be recovered:</p>
+            <ul className="text-xs text-slate-300 font-mono bg-white/5 rounded-lg px-3 py-2 mb-5 max-h-32 overflow-y-auto space-y-0.5">
+              {selectedNames.map(n => <li key={n} className="truncate">{n}</li>)}
+            </ul>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setDeleteBulkConfirm(false)} disabled={deletingBulk} className="px-3 py-1.5 rounded-lg bg-white/5 text-slate-300 text-sm hover:bg-white/10 transition disabled:opacity-40">
+                Cancel
+              </button>
+              <button onClick={deleteSelected} disabled={deletingBulk} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm transition disabled:opacity-60">
+                {deletingBulk && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                {deletingBulk ? "Deleting…" : `Delete ${selectedNames.length} item${selectedNames.length > 1 ? "s" : ""}`}
               </button>
             </div>
           </div>
