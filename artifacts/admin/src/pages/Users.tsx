@@ -211,13 +211,11 @@ export default function UsersPage() {
                           {u.warnCount > 0 && <Badge label={`${u.warnCount} warn${u.warnCount !== 1 ? "s" : ""}`} type="danger" />}
                         </div>
                         {u.emailVerified ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md bg-emerald-900/60 text-emerald-400 border border-emerald-700/40">
-                            <CheckCircle2 className="w-3 h-3" />
+                          <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-emerald-900/60 text-emerald-400 border border-emerald-700/40">
                             Verified email
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md bg-white/5 text-slate-500 border border-white/8">
-                            <MailX className="w-3 h-3" />
+                          <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-white/5 text-slate-500 border border-white/8">
                             Unverified
                           </span>
                         )}
