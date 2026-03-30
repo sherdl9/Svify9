@@ -254,8 +254,8 @@ export default function UserDetail() {
           <Field label="Warn Count" value={user.warnCount} />
           <Field label="Email" value={
             user.emailVerified
-              ? <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-emerald-900/60 text-emerald-400 border border-emerald-700/40">Verified email</span>
-              : <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-md bg-white/5 text-slate-500 border border-white/8">Unverified</span>
+              ? <span className="w-fit text-xs font-medium px-2 py-0.5 rounded-md bg-emerald-900/60 text-emerald-400 border border-emerald-700/40">Verified email</span>
+              : <span className="w-fit text-xs font-medium px-2 py-0.5 rounded-md bg-white/5 text-slate-500 border border-white/8">Unverified</span>
           } />
           <Field label="Last IP" value={<span className="font-mono text-xs">{user.lastIp}</span>} />
           <Field label="Last Seen" value={user.lastSeenAt ? new Date(user.lastSeenAt).toLocaleString() : null} />
