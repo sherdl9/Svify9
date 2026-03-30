@@ -206,7 +206,7 @@ export default function UsersPage() {
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1">
                         <div className="flex flex-wrap gap-1">
-                          {u.status === "active" ? <Badge label="Active" type="success" /> : <Badge label="Suspended" type="danger" />}
+                          {u.status !== "active" && <Badge label="Suspended" type="danger" />}
                           {u.isPremium && <Badge label="Premium" type="warning" />}
                           {u.warnCount > 0 && <Badge label={`${u.warnCount} warn${u.warnCount !== 1 ? "s" : ""}`} type="danger" />}
                         </div>
@@ -236,12 +236,7 @@ export default function UsersPage() {
 
                     {/* Joined */}
                     <td className="px-4 py-3">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-xs text-slate-300">
-                          {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "—"}
-                        </span>
-                        <span className="text-xs text-slate-600">{accountAge(u.createdAt)}</span>
-                      </div>
+                      <span className="text-xs text-slate-400">{accountAge(u.createdAt)}</span>
                     </td>
                   </tr>
                 ))
