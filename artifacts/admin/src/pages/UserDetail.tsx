@@ -3,8 +3,16 @@ import { useLocation, useParams } from "wouter";
 import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser } from "@/lib/api";
 import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
-  User, Globe, Monitor, AlertTriangle
+  User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon
 } from "lucide-react";
+
+interface SessionData {
+  id: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string | null;
+  expiresAt: string | null;
+}
 
 interface UserData {
   id: string;
@@ -24,13 +32,7 @@ interface UserData {
   bio: string | null;
   resetToken: string | null;
   resetTokenExpiresAt: string | null;
-  sessions: Array<{
-    id: string;
-    ipAddress: string | null;
-    userAgent: string | null;
-    createdAt: string | null;
-    expiresAt: string | null;
-  }>;
+  sessions: SessionData[];
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -40,6 +42,43 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
       <p className="text-sm text-white">{value || <span className="text-slate-600">—</span>}</p>
     </div>
   );
+}
+
+function parseDevice(ua: string | null): { device: string; browser: string; os: string; icon: "mobile" | "desktop" } {
+  if (!ua) return { device: "Unknown", browser: "Unknown", os: "Unknown", icon: "desktop" };
+  const mobile = /Mobile|Android|iPhone|iPad|iPod/i.test(ua);
+  const browser = /Firefox\//.test(ua) ? "Firefox"
+    : /Edg\//.test(ua) ? "Edge"
+    : /OPR\/|Opera\//.test(ua) ? "Opera"
+    : /Chrome\//.test(ua) ? "Chrome"
+    : /Safari\//.test(ua) ? "Safari"
+    : /curl/.test(ua) ? "cURL"
+    : /PostmanRuntime/.test(ua) ? "Postman"
+    : "Unknown";
+  const os = /Windows NT/.test(ua) ? "Windows"
+    : /Mac OS X/.test(ua) && !/iPhone|iPad/.test(ua) ? "macOS"
+    : /Linux/.test(ua) && !/Android/.test(ua) ? "Linux"
+    : /Android/.test(ua) ? "Android"
+    : /iPhone/.test(ua) ? "iPhone"
+    : /iPad/.test(ua) ? "iPad"
+    : "Unknown";
+  return { device: mobile ? "Mobile" : "Desktop", browser, os, icon: mobile ? "mobile" : "desktop" };
+}
+
+const PRIVATE_IP = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1|localhost)/;
+
+async function lookupLocation(ip: string): Promise<string> {
+  if (!ip || PRIVATE_IP.test(ip)) return "Local / Private";
+  try {
+    const r = await fetch(`https://ipapi.co/${ip}/json/`, { signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return ip;
+    const d = await r.json();
+    if (d.error) return ip;
+    const parts = [d.city, d.region, d.country_name].filter(Boolean);
+    return parts.length ? parts.join(", ") : ip;
+  } catch {
+    return ip;
+  }
 }
 
 export default function UserDetail() {
@@ -57,11 +96,15 @@ export default function UserDetail() {
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState("");
   const [suspensionReason, setSuspensionReason] = useState("");
   const [suspendedUntil, setSuspendedUntil] = useState("");
   const [warnReason, setWarnReason] = useState("");
   const [showWarnForm, setShowWarnForm] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  const [sessionLocations, setSessionLocations] = useState<Record<string, string>>({});
+  const [locationsLoading, setLocationsLoading] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -75,8 +118,18 @@ export default function UserDetail() {
       setDisplayName(data.displayName || "");
       setUsername(data.username || "");
       setEmail(data.email || "");
+      setAvatarUrl(data.avatarUrl || "");
       setSuspensionReason(data.suspensionReason || "");
       setSuspendedUntil(data.suspendedUntil ? new Date(data.suspendedUntil).toISOString().split("T")[0] : "");
+
+      // Fetch locations for unique IPs
+      const uniqueIps = [...new Set(data.sessions.map(s => s.ipAddress).filter((ip): ip is string => !!ip))];
+      if (uniqueIps.length > 0) {
+        setLocationsLoading(true);
+        const entries = await Promise.all(uniqueIps.map(async ip => [ip, await lookupLocation(ip)] as [string, string]));
+        setSessionLocations(Object.fromEntries(entries));
+        setLocationsLoading(false);
+      }
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -91,7 +144,7 @@ export default function UserDetail() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const updates: any = { isPremium, role, status, displayName, username, email };
+      const updates: any = { isPremium, role, status, displayName, username, email, avatarUrl };
       if (status === "suspended") {
         updates.suspensionReason = suspensionReason;
         updates.suspendedUntil = suspendedUntil || null;
@@ -183,10 +236,10 @@ export default function UserDetail() {
         </div>
       )}
 
-      {/* Details */}
+      {/* Account Info + Sessions */}
       <div className="bg-[#111] border border-white/5 rounded-xl p-5 mb-4">
         <h2 className="text-sm font-semibold text-white mb-4">Account Info</h2>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-5">
           <Field label="Status" value={
             <span className={user.status === "active" ? "text-emerald-400" : "text-red-400"}>
               {user.status.charAt(0).toUpperCase() + user.status.slice(1)}
@@ -202,6 +255,74 @@ export default function UserDetail() {
             <Field label="Suspension Reason" value={user.suspensionReason} />
           </>}
           <Field label="Joined" value={user.createdAt ? new Date(user.createdAt).toLocaleDateString() : null} />
+        </div>
+
+        {/* Active Sessions */}
+        <div className="border-t border-white/5 pt-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1.5">
+              <Monitor className="w-3.5 h-3.5" />
+              Active Sessions
+              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/5 text-slate-500 font-normal normal-case tracking-normal">{user.sessions.length}</span>
+            </h3>
+            {user.sessions.length > 0 && (
+              <button onClick={handleRevokeSessions} className="text-xs text-red-400 hover:text-red-300 transition flex items-center gap-1">
+                <LogOut className="w-3 h-3" /> Revoke all
+              </button>
+            )}
+          </div>
+
+          {user.sessions.length === 0 ? (
+            <p className="text-xs text-slate-600">No active sessions</p>
+          ) : (
+            <div className="space-y-2">
+              {user.sessions.map(s => {
+                const parsed = parseDevice(s.userAgent);
+                const location = sessionLocations[s.ipAddress || ""] || (locationsLoading ? null : s.ipAddress || "—");
+                return (
+                  <div key={s.id} className="bg-white/[0.02] border border-white/5 rounded-lg px-3 py-2.5 flex items-start gap-3">
+                    <div className="mt-0.5 flex-shrink-0 w-7 h-7 rounded-full bg-white/5 flex items-center justify-center">
+                      {parsed.icon === "mobile"
+                        ? <Smartphone className="w-3.5 h-3.5 text-slate-500" />
+                        : <Laptop className="w-3.5 h-3.5 text-slate-500" />
+                      }
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-medium text-slate-300">{parsed.browser} on {parsed.os}</span>
+                        <span className="text-xs text-slate-600">·</span>
+                        <span className="text-xs text-slate-500">{parsed.device}</span>
+                      </div>
+                      <div className="flex items-center gap-3 mt-1 flex-wrap">
+                        <span className="flex items-center gap-1 text-xs text-slate-500">
+                          <Globe className="w-3 h-3" />
+                          <span className="font-mono">{s.ipAddress || "—"}</span>
+                        </span>
+                        {location && (
+                          <span className="flex items-center gap-1 text-xs text-slate-500">
+                            <MapPin className="w-3 h-3" />
+                            {location}
+                          </span>
+                        )}
+                        {locationsLoading && !location && (
+                          <span className="flex items-center gap-1 text-xs text-slate-600">
+                            <RefreshCw className="w-3 h-3 animate-spin" /> locating…
+                          </span>
+                        )}
+                        <span className="flex items-center gap-1 text-xs text-slate-600">
+                          <Clock className="w-3 h-3" />
+                          Expires {s.expiresAt ? new Date(s.expiresAt).toLocaleDateString() : "—"}
+                        </span>
+                      </div>
+                      {s.userAgent && (
+                        <p className="text-xs text-slate-700 mt-0.5 truncate" title={s.userAgent}>{s.userAgent}</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -245,6 +366,32 @@ export default function UserDetail() {
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
             </select>
+          </div>
+
+          {/* Avatar URL with live preview */}
+          <div className="md:col-span-2">
+            <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5">
+              <LinkIcon className="w-3 h-3" /> Profile Image URL
+            </label>
+            <div className="flex items-center gap-3">
+              <div className="flex-shrink-0">
+                {avatarUrl ? (
+                  <img src={avatarUrl} alt="" className="w-10 h-10 rounded-full object-cover border border-white/10"
+                    onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                ) : (
+                  <div className="w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center border border-white/10">
+                    <User className="w-4 h-4 text-slate-500" />
+                  </div>
+                )}
+              </div>
+              <input
+                type="url"
+                value={avatarUrl}
+                onChange={e => setAvatarUrl(e.target.value)}
+                placeholder="https://example.com/avatar.jpg"
+                className="flex-1 bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-500/50 font-mono text-xs"
+              />
+            </div>
           </div>
 
           {status === "suspended" && <>
@@ -292,7 +439,7 @@ export default function UserDetail() {
       </div>
 
       {/* Actions */}
-      <div className="bg-[#111] border border-white/5 rounded-xl p-5 mb-4">
+      <div className="bg-[#111] border border-white/5 rounded-xl p-5">
         <h2 className="text-sm font-semibold text-white mb-4">Actions</h2>
         <div className="flex flex-wrap gap-2">
           <button
@@ -357,31 +504,6 @@ export default function UserDetail() {
                 Cancel
               </button>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Sessions */}
-      <div className="bg-[#111] border border-white/5 rounded-xl p-5">
-        <h2 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-          <Monitor className="w-4 h-4 text-slate-400" /> Active Sessions ({user.sessions.length})
-        </h2>
-        {user.sessions.length === 0 ? (
-          <p className="text-sm text-slate-500">No active sessions</p>
-        ) : (
-          <div className="space-y-2">
-            {user.sessions.map(s => (
-              <div key={s.id} className="bg-white/[0.02] border border-white/5 rounded-lg px-3 py-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Globe className="w-3.5 h-3.5 text-slate-500" />
-                    <span className="text-xs font-mono text-slate-400">{s.ipAddress || "—"}</span>
-                  </div>
-                  <span className="text-xs text-slate-600">Expires {s.expiresAt ? new Date(s.expiresAt).toLocaleDateString() : "—"}</span>
-                </div>
-                <p className="text-xs text-slate-600 mt-1 truncate">{s.userAgent || "Unknown device"}</p>
-              </div>
-            ))}
           </div>
         )}
       </div>

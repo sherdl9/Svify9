@@ -29,6 +29,46 @@ function getIp(req: any): string {
 
 // ── Users ──────────────────────────────────────────────────────────────────
 
+// POST /api/admin/users — create a new user
+router.post("/admin/users", requireAdmin, async (req, res) => {
+  try {
+    const { displayName, username, email, password, role = "user", isPremium = false, avatarUrl } = req.body;
+    if (!email || !password) { res.status(400).json({ error: "email and password are required" }); return; }
+
+    const existing = await db.select({ id: usersTable.id }).from(usersTable)
+      .where(or(eq(usersTable.email, email.toLowerCase().trim()),
+               username ? eq(usersTable.username, username.toLowerCase().trim()) : eq(usersTable.id, "")))
+      .limit(1);
+    if (existing.length > 0) { res.status(409).json({ error: "Email or username already taken" }); return; }
+
+    const { v4: uuidv4 } = await import("uuid");
+    const passwordHash = await bcrypt.hash(password, 12);
+    const id = uuidv4();
+    const safeUsername = (username?.toLowerCase().trim() || email.split("@")[0].toLowerCase()).replace(/[^a-z0-9_.-]/g, "");
+
+    await db.insert(usersTable).values({
+      id,
+      displayName: displayName || safeUsername,
+      username: safeUsername,
+      email: email.toLowerCase().trim(),
+      passwordHash,
+      role: ["user", "admin"].includes(role) ? role : "user",
+      isPremium: Boolean(isPremium),
+      avatarUrl: avatarUrl || "",
+      status: "active",
+      createdAt: new Date(),
+    });
+
+    await writeAdminLog("create_user", id, { email, displayName, role }, getIp(req));
+    const [newUser] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
+    const { passwordHash: ph, resetToken, ...safeUser } = newUser;
+    res.status(201).json(safeUser);
+  } catch (err) {
+    req.log.error({ err }, "Admin create user error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // GET /api/admin/users
 router.get("/admin/users", requireAdmin, async (req, res) => {
   try {
@@ -100,7 +140,7 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
   try {
     const id = req.params.id as string;
     const {
-      displayName, username, email, isPremium, status, suspensionReason, suspendedUntil,
+      displayName, username, email, avatarUrl, isPremium, status, suspensionReason, suspendedUntil,
       role, warnCount, resetPassword,
     } = req.body;
 
@@ -110,6 +150,7 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
     if (displayName !== undefined) { updates.displayName = displayName; changes.displayName = displayName; }
     if (username !== undefined) { updates.username = username.toLowerCase().trim(); changes.username = username; }
     if (email !== undefined) { updates.email = email.toLowerCase().trim(); changes.email = email; }
+    if (avatarUrl !== undefined) { updates.avatarUrl = avatarUrl || ""; changes.avatarUrl = avatarUrl; }
     if (isPremium !== undefined) { updates.isPremium = isPremium; changes.isPremium = isPremium; }
     if (role !== undefined && ["user", "admin"].includes(role)) { updates.role = role; changes.role = role; }
     if (warnCount !== undefined) { updates.warnCount = Number(warnCount); changes.warnCount = Number(warnCount); }

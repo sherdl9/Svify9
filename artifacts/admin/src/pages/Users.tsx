@@ -1,7 +1,10 @@
 import { useEffect, useState, useCallback } from "react";
-import { Link } from "wouter";
-import { listUsers } from "@/lib/api";
-import { Search, Crown, Ban, ChevronLeft, ChevronRight, User, RefreshCw } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { listUsers, createUser } from "@/lib/api";
+import {
+  Search, Crown, Ban, ChevronLeft, ChevronRight, User, RefreshCw,
+  Plus, X, Eye, EyeOff, AlertTriangle
+} from "lucide-react";
 
 interface UserRow {
   id: string;
@@ -29,7 +32,10 @@ function Badge({ label, type }: { label: string; type: "success" | "warning" | "
   return <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${cls}`}>{label}</span>;
 }
 
+const EMPTY_FORM = { displayName: "", username: "", email: "", password: "", role: "user", isPremium: false };
+
 export default function UsersPage() {
+  const [, navigate] = useLocation();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -38,6 +44,12 @@ export default function UsersPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
+
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 400);
@@ -61,6 +73,41 @@ export default function UsersPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  const openCreate = () => {
+    setForm(EMPTY_FORM);
+    setCreateError("");
+    setShowPassword(false);
+    setShowCreate(true);
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreating(true);
+    setCreateError("");
+    try {
+      const newUser = await createUser({
+        displayName: form.displayName || undefined,
+        username: form.username || undefined,
+        email: form.email,
+        password: form.password,
+        role: form.role,
+        isPremium: form.isPremium,
+      });
+      setShowCreate(false);
+      navigate(`/users/${newUser.id}`);
+    } catch (e: any) {
+      setCreateError(e.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const field = (key: keyof typeof form) => ({
+    value: String(form[key]),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setForm(f => ({ ...f, [key]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value })),
+  });
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
@@ -68,10 +115,16 @@ export default function UsersPage() {
           <h1 className="text-xl font-bold text-white">Users</h1>
           <p className="text-sm text-slate-400 mt-0.5">{total.toLocaleString()} total</p>
         </div>
-        <button onClick={load} disabled={loading} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition">
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={openCreate} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm transition">
+            <Plus className="w-3.5 h-3.5" />
+            New User
+          </button>
+          <button onClick={load} disabled={loading} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="relative mb-4">
@@ -179,6 +232,101 @@ export default function UsersPage() {
           </div>
         )}
       </div>
+
+      {/* Create User Modal */}
+      {showCreate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" onClick={() => !creating && setShowCreate(false)}>
+          <div className="bg-[#151515] border border-white/10 rounded-xl w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
+              <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Plus className="w-4 h-4 text-pink-400" />
+                Create New User
+              </h2>
+              <button onClick={() => setShowCreate(false)} disabled={creating} className="p-1 rounded-lg hover:bg-white/10 text-slate-400 transition">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreate} className="p-5 space-y-3">
+              {createError && (
+                <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg px-3 py-2.5 text-xs">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                  {createError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Display Name</label>
+                  <input type="text" placeholder="Jane Doe" {...field("displayName")}
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Username</label>
+                  <input type="text" placeholder="janedoe" {...field("username")}
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block">Email <span className="text-red-400">*</span></label>
+                <input type="email" required placeholder="jane@example.com" {...field("email")}
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block">Password <span className="text-red-400">*</span></label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    placeholder="Min. 8 characters"
+                    value={form.password}
+                    onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 pr-9 text-sm outline-none focus:border-pink-500/50"
+                  />
+                  <button type="button" onClick={() => setShowPassword(v => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white transition">
+                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Role</label>
+                  <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}
+                    className="w-full bg-[#0d0d0d] border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50">
+                    <option value="user">User</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div className="flex flex-col">
+                  <label className="text-xs text-slate-400 mb-1.5 block">Premium</label>
+                  <label className="flex items-center gap-2 cursor-pointer mt-1.5">
+                    <input type="checkbox" checked={form.isPremium} onChange={e => setForm(f => ({ ...f, isPremium: e.target.checked }))}
+                      className="w-4 h-4 rounded accent-pink-500" />
+                    <span className="text-sm text-slate-300 flex items-center gap-1.5">
+                      <Crown className="w-3.5 h-3.5 text-yellow-400" /> Enable
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button type="button" onClick={() => setShowCreate(false)} disabled={creating}
+                  className="px-4 py-2 rounded-lg bg-white/5 text-slate-300 text-sm hover:bg-white/10 transition disabled:opacity-40">
+                  Cancel
+                </button>
+                <button type="submit" disabled={creating}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm transition disabled:opacity-60">
+                  {creating && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  {creating ? "Creating…" : "Create User"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

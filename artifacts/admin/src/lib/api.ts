@@ -132,6 +132,24 @@ export async function updateUser(id: string, updates: Record<string, any>) {
   return data;
 }
 
+export async function createUser(data: {
+  displayName?: string;
+  username?: string;
+  email: string;
+  password: string;
+  role?: string;
+  isPremium?: boolean;
+  avatarUrl?: string;
+}) {
+  const res = await apiFetch("/admin/users", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || "Failed to create user");
+  return json;
+}
+
 export async function deleteUser(id: string) {
   const res = await apiFetch(`/admin/users/${id}`, { method: "DELETE" });
   if (!res.ok) throw new Error("Failed to delete user");
