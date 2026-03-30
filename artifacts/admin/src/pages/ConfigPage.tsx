@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import {
   Server, Globe, Lock, Database, Wifi, Shield, RefreshCw,
-  Check, ChevronDown, ChevronRight, Trash2, AlertTriangle, Save, Eye, EyeOff
+  Check, ChevronDown, ChevronRight, Trash2, AlertTriangle, Save, Eye, EyeOff,
+  Key, Copy, RotateCcw, Zap, CheckCheck
 } from "lucide-react";
 import { apiJSON, getSettings as fetchSettings, updateSetting } from "@/lib/api";
 
@@ -117,6 +118,17 @@ export default function ConfigPage() {
   const [ftpPassive, setFtpPassive] = useState(true);
   const [ftpRoot, setFtpRoot] = useState("/");
 
+  // Endpoint auth
+  const [apiKey, setApiKey] = useState("");
+  const [apiKeyEnabled, setApiKeyEnabled] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [corsOrigins, setCorsOrigins] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [showWebhookSecret, setShowWebhookSecret] = useState(false);
+  const [rotatingKey, setRotatingKey] = useState(false);
+  const [rotatingWebhook, setRotatingWebhook] = useState(false);
+  const [copied, setCopied] = useState<"key" | "webhook" | null>(null);
+
   const flash = (text: string, type: "success" | "error" = "success") => {
     setMsg({ text, type });
     setTimeout(() => setMsg(null), 3500);
@@ -151,6 +163,17 @@ export default function ConfigPage() {
       setFtpPass(ftpCfg.password || "");
       setFtpPassive(ftpCfg.passive !== false);
       setFtpRoot(ftpCfg.root || "/");
+
+      setApiKey(s.api_key || "");
+      setApiKeyEnabled(s.api_key_enabled === "true");
+      setCorsOrigins(s.cors_origins || "");
+      setWebhookSecret(s.webhook_secret || "");
+
+      // Auto-populate URL fields from current origin if not yet saved
+      const origin = window.location.origin;
+      if (!s.web_host_url) setWebHostUrl(origin);
+      if (!s.admin_url) setAdminUrl(`${origin}/admin`);
+      if (!s.api_url) setApiUrl(`${origin}/api`);
     } catch (e: any) {
       flash(e.message, "error");
     } finally {
@@ -181,6 +204,8 @@ export default function ConfigPage() {
           host: ftpHost, port: Number(ftpPort), user: ftpUser,
           password: ftpPass, passive: ftpPassive, root: ftpRoot,
         }),
+        api_key_enabled: String(apiKeyEnabled),
+        cors_origins: corsOrigins,
       });
       flash("All settings saved successfully");
     } catch (e: any) {
@@ -202,6 +227,48 @@ export default function ConfigPage() {
       setVacuuming(false);
       setCleanConfirm(false);
     }
+  };
+
+  const copyToClipboard = async (text: string, which: "key" | "webhook") => {
+    await navigator.clipboard.writeText(text);
+    setCopied(which);
+    setTimeout(() => setCopied(null), 2000);
+  };
+
+  const rotateApiKey = async () => {
+    setRotatingKey(true);
+    try {
+      const r = await apiJSON(`${API_BASE}/settings/rotate-api-key`, { method: "POST" });
+      setApiKey(r.key);
+      setShowApiKey(true);
+      flash("New API key generated — copy it now, it will be masked when you leave this page");
+    } catch (e: any) {
+      flash(e.message, "error");
+    } finally {
+      setRotatingKey(false);
+    }
+  };
+
+  const rotateWebhookSecret = async () => {
+    setRotatingWebhook(true);
+    try {
+      const r = await apiJSON(`${API_BASE}/settings/rotate-webhook-secret`, { method: "POST" });
+      setWebhookSecret(r.secret);
+      setShowWebhookSecret(true);
+      flash("New webhook secret generated — copy it now");
+    } catch (e: any) {
+      flash(e.message, "error");
+    } finally {
+      setRotatingWebhook(false);
+    }
+  };
+
+  const autoDetectUrls = () => {
+    const origin = window.location.origin;
+    setWebHostUrl(origin);
+    setAdminUrl(`${origin}/admin`);
+    setApiUrl(`${origin}/api`);
+    flash("URLs auto-detected from current domain");
   };
 
   if (loading) {
@@ -266,6 +333,16 @@ export default function ConfigPage() {
 
       {/* Server / URL Settings */}
       <SectionCard title="Server & URLs" icon={Server}>
+        <div className="px-5 py-2.5 flex items-center justify-between border-b border-white/5">
+          <p className="text-xs text-slate-500">These URLs are used in emails, OAuth callbacks, and API responses.</p>
+          <button
+            onClick={autoDetectUrls}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-xs border border-blue-500/20 transition"
+          >
+            <Zap className="w-3 h-3" />
+            Auto-detect
+          </button>
+        </div>
         <Field label="Web Host URL" description="Public-facing URL of the main Svify web app">
           <TextInput value={webHostUrl} onChange={setWebHostUrl} placeholder="https://svify.example.com" mono />
         </Field>
@@ -275,6 +352,126 @@ export default function ConfigPage() {
         <Field label="API Server URL" description="Base URL for the API server">
           <TextInput value={apiUrl} onChange={setApiUrl} placeholder="https://api.svify.example.com" mono />
         </Field>
+      </SectionCard>
+
+      {/* Endpoint Auth */}
+      <SectionCard title="Endpoint Authentication" icon={Key}>
+        {/* API Key row */}
+        <div className="px-5 py-4 border-b border-white/5">
+          <div className="flex items-start justify-between gap-4 mb-3">
+            <div>
+              <p className="text-sm font-medium text-white">API Bearer Key</p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Bearer token used by external services to authenticate requests to <span className="font-mono text-slate-400">/api/*</span>
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <span className="text-xs text-slate-500">Require key</span>
+              <Toggle value={apiKeyEnabled} onChange={setApiKeyEnabled} />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-slate-300 overflow-hidden">
+              {apiKey
+                ? (showApiKey ? apiKey : `${apiKey.slice(0, 10)}${"•".repeat(28)}`)
+                : <span className="text-slate-600 not-italic text-xs">No key generated yet</span>
+              }
+            </div>
+            {apiKey && (
+              <>
+                <button
+                  onClick={() => setShowApiKey(v => !v)}
+                  className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition"
+                  title={showApiKey ? "Hide key" : "Reveal key"}
+                >
+                  {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  onClick={() => copyToClipboard(apiKey, "key")}
+                  className={`p-2 rounded-lg transition ${copied === "key" ? "bg-emerald-500/20 text-emerald-400" : "bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white"}`}
+                  title="Copy API key"
+                >
+                  {copied === "key" ? <CheckCheck className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </>
+            )}
+            <button
+              onClick={rotateApiKey}
+              disabled={rotatingKey}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-pink-600/20 hover:bg-pink-600/30 text-pink-400 text-xs border border-pink-500/20 transition disabled:opacity-50 flex-shrink-0"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${rotatingKey ? "animate-spin" : ""}`} />
+              {rotatingKey ? "Generating…" : apiKey ? "Rotate" : "Generate"}
+            </button>
+          </div>
+          {apiKey && showApiKey && (
+            <p className="mt-2 text-xs text-amber-400 flex items-center gap-1.5">
+              <Shield className="w-3 h-3" />
+              Copy this key now — it will be masked once you navigate away.
+            </p>
+          )}
+        </div>
+
+        {/* CORS Origins */}
+        <div className="px-5 py-4 border-b border-white/5">
+          <div className="mb-2">
+            <p className="text-sm font-medium text-white">Allowed CORS Origins</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Origins allowed to make cross-origin requests to the API. One per line, or <span className="font-mono">*</span> to allow all.
+            </p>
+          </div>
+          <textarea
+            value={corsOrigins}
+            onChange={e => setCorsOrigins(e.target.value)}
+            placeholder={"https://myapp.example.com\nhttps://app2.example.com"}
+            rows={3}
+            className="w-full bg-white/5 border border-white/10 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-pink-500/50 font-mono resize-none"
+          />
+        </div>
+
+        {/* Webhook Secret */}
+        <div className="px-5 py-4">
+          <div className="mb-3">
+            <p className="text-sm font-medium text-white">Webhook Signing Secret</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              HMAC-SHA256 secret used to sign outgoing webhook payloads. Verify with <span className="font-mono text-slate-400">X-Svify-Signature</span> header.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-3 py-2 font-mono text-sm text-slate-300 overflow-hidden">
+              {webhookSecret
+                ? (showWebhookSecret ? webhookSecret : `${webhookSecret.slice(0, 10)}${"•".repeat(28)}`)
+                : <span className="text-slate-600 not-italic text-xs">No secret generated yet</span>
+              }
+            </div>
+            {webhookSecret && (
+              <>
+                <button
+                  onClick={() => setShowWebhookSecret(v => !v)}
+                  className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition"
+                  title={showWebhookSecret ? "Hide secret" : "Reveal secret"}
+                >
+                  {showWebhookSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  onClick={() => copyToClipboard(webhookSecret, "webhook")}
+                  className={`p-2 rounded-lg transition ${copied === "webhook" ? "bg-emerald-500/20 text-emerald-400" : "bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white"}`}
+                  title="Copy webhook secret"
+                >
+                  {copied === "webhook" ? <CheckCheck className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </>
+            )}
+            <button
+              onClick={rotateWebhookSecret}
+              disabled={rotatingWebhook}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-400 text-xs border border-purple-500/20 transition disabled:opacity-50 flex-shrink-0"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${rotatingWebhook ? "animate-spin" : ""}`} />
+              {rotatingWebhook ? "Generating…" : webhookSecret ? "Rotate" : "Generate"}
+            </button>
+          </div>
+        </div>
       </SectionCard>
 
       {/* Auth Settings */}

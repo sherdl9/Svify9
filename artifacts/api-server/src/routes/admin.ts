@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable } from "@workspace/db";
 import { eq, desc, like, or, count } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
@@ -226,6 +227,32 @@ router.put("/admin/settings/:key", requireAdmin, async (req, res) => {
 
     await writeAdminLog("update_setting", null, { key, value }, getIp(req));
     res.json({ ok: true, key, value: String(value) });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// POST /api/admin/settings/rotate-api-key — generate a new API bearer key
+router.post("/admin/settings/rotate-api-key", requireAdmin, async (req, res) => {
+  try {
+    const key = `sk_${crypto.randomBytes(24).toString("hex")}`;
+    await db.insert(appSettingsTable).values({ key: "api_key", value: key, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: appSettingsTable.key, set: { value: key, updatedAt: new Date() } });
+    await writeAdminLog("rotate_api_key", null, {}, getIp(req));
+    res.json({ ok: true, key });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// POST /api/admin/settings/rotate-webhook-secret — generate a new webhook signing secret
+router.post("/admin/settings/rotate-webhook-secret", requireAdmin, async (req, res) => {
+  try {
+    const secret = `wh_${crypto.randomBytes(24).toString("hex")}`;
+    await db.insert(appSettingsTable).values({ key: "webhook_secret", value: secret, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: appSettingsTable.key, set: { value: secret, updatedAt: new Date() } });
+    await writeAdminLog("rotate_webhook_secret", null, {}, getIp(req));
+    res.json({ ok: true, secret });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
   }
