@@ -325,6 +325,25 @@ router.post("/admin/files/zip", requireAdminSession, async (req: any, res) => {
   }
 });
 
+// POST /api/admin/files/move — move a file or directory to a different directory
+router.post("/admin/files/move", requireAdminSession, (req: any, res) => {
+  try {
+    const { path: from, destDir } = req.body;
+    if (!from || !destDir) { res.status(400).json({ error: "path and destDir required" }); return; }
+    const fromFull = safePath(from);
+    if (!fromFull || !fs.existsSync(fromFull)) { res.status(404).json({ error: "Source not found" }); return; }
+    const destFull = safePath(destDir);
+    if (!destFull) { res.status(400).json({ error: "Invalid destination" }); return; }
+    if (!fs.existsSync(destFull)) { fs.mkdirSync(destFull, { recursive: true }); }
+    const newFull = path.join(destFull, path.basename(fromFull));
+    if (fs.existsSync(newFull)) { res.status(409).json({ error: "A file with that name already exists at the destination" }); return; }
+    fs.renameSync(fromFull, newFull);
+    res.json({ ok: true, newPath: newFull.replace(WORKSPACE_ROOT, "") || "/" });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /api/admin/files/unzip — extract a zip file in place
 router.post("/admin/files/unzip", requireAdminSession, async (req: any, res) => {
   try {

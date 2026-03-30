@@ -4,7 +4,8 @@ import {
   Folder, FileText, File, Image, Music, Video, Archive, Code,
   ChevronRight, Upload, Trash2, Download, RefreshCw, Plus,
   ArrowLeft, AlertTriangle, Check, X, Pencil, Eye, FilePlus2,
-  FileArchive, Maximize2, Minimize2, Save, PackageOpen
+  FileArchive, Maximize2, Minimize2, Save, PackageOpen,
+  FolderInput, FilePlus
 } from "lucide-react";
 import { apiJSON, getToken } from "@/lib/api";
 
@@ -120,6 +121,16 @@ export default function FileManagerPage() {
   const [zipping, setZipping] = useState(false);
   const [unzipping, setUnzipping] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<ZipProgress | null>(null);
+  const abortZipRef = useRef<AbortController | null>(null);
+
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [newFileName, setNewFileName] = useState("untitled.txt");
+  const [newFileContent, setNewFileContent] = useState("");
+  const [newFileSaving, setNewFileSaving] = useState(false);
+
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveItems, setMoveItems_] = useState<string[]>([]);
+  const [moveDestination, setMoveDestination] = useState("");
 
   const flash = (text: string, type: "success" | "error" = "success") => {
     setMsg({ text, type });
@@ -253,6 +264,8 @@ export default function FileManagerPage() {
 
   const zipCompress = async (fileNames: string[], archiveName = "archive.zip") => {
     const safeName = archiveName.replace(/\.zip$/i, "") + ".zip";
+    const ctrl = new AbortController();
+    abortZipRef.current = ctrl;
     setZipping(true);
     setZipProgress({
       percent: 0, processedBytes: 0, totalBytes: 0, bytesPerSec: 0,
@@ -266,6 +279,7 @@ export default function FileManagerPage() {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ paths, archiveName: safeName, destDir: path }),
+        signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {
         const d = await res.json().catch(() => ({}));
@@ -310,10 +324,68 @@ export default function FileManagerPage() {
         }
       }
     } catch (e: any) {
-      setZipProgress(p => p ? { ...p, phase: "error", errorMsg: e.message } : p);
+      if (e.name === "AbortError") {
+        setZipProgress(p => p ? { ...p, phase: "error", errorMsg: "Cancelled by user" } : p);
+      } else {
+        setZipProgress(p => p ? { ...p, phase: "error", errorMsg: e.message } : p);
+      }
     } finally {
       setZipping(false);
+      abortZipRef.current = null;
     }
+  };
+
+  const cancelZip = () => {
+    abortZipRef.current?.abort();
+  };
+
+  const createNewFile = async () => {
+    if (!newFileName.trim()) return;
+    setNewFileSaving(true);
+    const filePath = path === "/" ? `/${newFileName.trim()}` : `${path}/${newFileName.trim()}`;
+    try {
+      await apiJSON(`${API_BASE}/files/write`, {
+        method: "POST",
+        body: JSON.stringify({ path: filePath, content: newFileContent }),
+      });
+      flash(`Created "${newFileName.trim()}"`);
+      setNewFileOpen(false);
+      setNewFileName("untitled.txt");
+      setNewFileContent("");
+      load(path);
+    } catch (e: any) {
+      flash(e.message, "error");
+    } finally {
+      setNewFileSaving(false);
+    }
+  };
+
+  const openMoveDialog = (names: string[]) => {
+    setMoveItems_(names);
+    setMoveDestination(path);
+    setMoveOpen(true);
+  };
+
+  const confirmMove = async () => {
+    if (!moveDestination.trim() || moveItems.length === 0) return;
+    let successCount = 0;
+    for (const name of moveItems) {
+      const from = path === "/" ? `/${name}` : `${path}/${name}`;
+      try {
+        await apiJSON(`${API_BASE}/files/move`, {
+          method: "POST",
+          body: JSON.stringify({ path: from, destDir: moveDestination.trim() }),
+        });
+        successCount++;
+      } catch (e: any) {
+        flash(`Failed to move "${name}": ${e.message}`, "error");
+      }
+    }
+    if (successCount > 0) flash(`Moved ${successCount} item${successCount > 1 ? "s" : ""} to ${moveDestination}`);
+    setMoveOpen(false);
+    setMoveItems_([]);
+    setSelected(new Set());
+    load(path);
   };
 
   const unzip = async (entry: Entry) => {
@@ -519,10 +591,10 @@ export default function FileManagerPage() {
               if (selectedNames.length > 0) {
                 const name = selectedNames.length === 1
                   ? selectedNames[0].replace(/\.[^.]+$/, "") + ".zip"
-                  : "selection.zip";
+                  : "Archive.zip";
                 zipCompress(selectedNames, name);
               } else {
-                zipCompress(allNames, "all-files.zip");
+                zipCompress(allNames, "Archive.zip");
               }
             }}
             disabled={zipping || allNames.length === 0}
@@ -531,12 +603,28 @@ export default function FileManagerPage() {
             <FileArchive className="w-3.5 h-3.5" />
             {zipping ? "Compressing…" : "Compress"}
           </button>
+          {selectedNames.length > 0 && (
+            <button
+              onClick={() => openMoveDialog(selectedNames)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition"
+            >
+              <FolderInput className="w-3.5 h-3.5" />
+              Move ({selectedNames.length})
+            </button>
+          )}
           <button
             onClick={() => { setMkdirMode(true); setMkdirName(""); }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition"
           >
             <Plus className="w-3.5 h-3.5" />
             New Folder
+          </button>
+          <button
+            onClick={() => { setNewFileOpen(true); setNewFileName("untitled.txt"); setNewFileContent(""); }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-sm text-slate-300 transition"
+          >
+            <FilePlus className="w-3.5 h-3.5" />
+            New File
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
@@ -624,13 +712,16 @@ export default function FileManagerPage() {
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-[#0d0d0d] z-10">
                   <tr className="text-xs text-slate-500 border-b border-white/5">
-                    <th className="px-4 py-2 text-left font-medium w-8">
-                      <input
-                        type="checkbox"
-                        checked={selected.size > 0 && selected.size === listing?.entries.length}
-                        onChange={e => setSelected(e.target.checked ? new Set(allNames) : new Set())}
-                        className="accent-pink-500"
-                      />
+                    <th className="w-8 pl-3 pr-1 py-2">
+                      <button
+                        onClick={() => setSelected(selected.size === listing?.entries.length ? new Set() : new Set(allNames))}
+                        className="w-4 h-4 rounded-full border border-white/15 hover:border-pink-500/50 flex items-center justify-center transition mx-auto"
+                        title={selected.size === listing?.entries.length ? "Deselect all" : "Select all"}
+                      >
+                        {selected.size === listing?.entries.length && selected.size > 0 && (
+                          <span className="w-2 h-2 rounded-full bg-pink-500 block" />
+                        )}
+                      </button>
                     </th>
                     <th className="px-2 py-2 text-left font-medium">Name</th>
                     <th className="px-2 py-2 text-right font-medium w-24">Size</th>
@@ -639,70 +730,94 @@ export default function FileManagerPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/3">
-                  {listing?.entries.map(entry => (
-                    <tr
-                      key={entry.name}
-                      className={`group hover:bg-white/3 transition cursor-pointer ${selected.has(entry.name) ? "bg-pink-500/5" : ""} ${previewEntry?.name === entry.name ? "bg-blue-500/5" : ""}`}
-                      onContextMenu={e => handleContextMenu(e, entry)}
-                    >
-                      <td className="px-4 py-2" onClick={e => { e.stopPropagation(); toggleSelect(entry.name); }}>
-                        <input type="checkbox" checked={selected.has(entry.name)} readOnly className="accent-pink-500" />
-                      </td>
-                      <td className="px-2 py-2" onClick={() => clickEntry(entry)}>
-                        <div className="flex items-center gap-2">
-                          {fileIcon(entry)}
-                          {renameTarget === entry.name ? (
-                            <input
-                              autoFocus
-                              type="text"
-                              value={renameValue}
-                              onClick={e => e.stopPropagation()}
-                              onChange={e => setRenameValue(e.target.value)}
-                              onKeyDown={e => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenameTarget(null); }}
-                              className="bg-white/10 border border-white/20 text-white rounded px-2 py-0.5 text-sm outline-none focus:border-pink-500/50"
-                            />
-                          ) : (
-                            <span className={`text-sm truncate max-w-xs ${entry.type === "dir" ? "text-amber-100" : "text-slate-200"}`}>
-                              {entry.name}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-2 py-2 text-right text-slate-500 text-xs tabular-nums">
-                        {entry.type === "file" ? entry.sizeHuman : "—"}
-                      </td>
-                      <td className="px-2 py-2 text-right text-slate-600 text-xs tabular-nums hidden md:table-cell">
-                        {new Date(entry.modified).toLocaleDateString()}
-                      </td>
-                      <td className="px-2 py-2">
-                        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
-                          {entry.type === "file" && (
+                  {listing?.entries.map(entry => {
+                    const isSel = selected.has(entry.name);
+                    const isOpen = previewEntry?.name === entry.name;
+                    return (
+                      <tr
+                        key={entry.name}
+                        className={`group transition cursor-pointer select-none
+                          ${isSel ? "bg-pink-500/8" : isOpen ? "bg-blue-500/5" : "hover:bg-white/3"}
+                        `}
+                        onContextMenu={e => handleContextMenu(e, entry)}
+                      >
+                        {/* Selection indicator column */}
+                        <td
+                          className="pl-3 pr-1 py-2 w-8"
+                          onClick={e => { e.stopPropagation(); toggleSelect(entry.name); }}
+                        >
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center transition mx-auto
+                            ${isSel
+                              ? "bg-pink-500 border-pink-500"
+                              : "border-white/10 group-hover:border-white/30"
+                            }`}
+                          >
+                            {isSel && <Check className="w-2.5 h-2.5 text-white" />}
+                          </div>
+                        </td>
+                        <td className="px-2 py-2" onClick={() => clickEntry(entry)}>
+                          <div className="flex items-center gap-2">
+                            {fileIcon(entry)}
+                            {renameTarget === entry.name ? (
+                              <input
+                                autoFocus
+                                type="text"
+                                value={renameValue}
+                                onClick={e => e.stopPropagation()}
+                                onChange={e => setRenameValue(e.target.value)}
+                                onKeyDown={e => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenameTarget(null); }}
+                                className="bg-white/10 border border-white/20 text-white rounded px-2 py-0.5 text-sm outline-none focus:border-pink-500/50"
+                              />
+                            ) : (
+                              <span className={`text-sm truncate max-w-xs ${entry.type === "dir" ? "text-amber-100" : "text-slate-200"}`}>
+                                {entry.name}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-2 py-2 text-right text-slate-500 text-xs tabular-nums">
+                          {entry.type === "file" ? entry.sizeHuman : "—"}
+                        </td>
+                        <td className="px-2 py-2 text-right text-slate-600 text-xs tabular-nums hidden md:table-cell">
+                          {new Date(entry.modified).toLocaleDateString()}
+                        </td>
+                        <td className="px-2 py-2">
+                          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
                             <button
-                              onClick={e => { e.stopPropagation(); downloadFile(entry.name); }}
-                              className="p-1 rounded text-slate-500 hover:text-emerald-400 hover:bg-white/5 transition"
-                              title="Download"
+                              onClick={e => { e.stopPropagation(); openMoveDialog([entry.name]); }}
+                              className="p-1 rounded text-slate-500 hover:text-blue-400 hover:bg-white/5 transition"
+                              title="Move"
                             >
-                              <Download className="w-3.5 h-3.5" />
+                              <FolderInput className="w-3.5 h-3.5" />
                             </button>
-                          )}
-                          <button
-                            onClick={e => { e.stopPropagation(); setRenameTarget(entry.name); setRenameValue(entry.name); }}
-                            className="p-1 rounded text-slate-500 hover:text-amber-400 hover:bg-white/5 transition"
-                            title="Rename"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={e => { e.stopPropagation(); setDeleteTarget(entry.name); }}
-                            className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-white/5 transition"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            {entry.type === "file" && (
+                              <button
+                                onClick={e => { e.stopPropagation(); downloadFile(entry.name); }}
+                                className="p-1 rounded text-slate-500 hover:text-emerald-400 hover:bg-white/5 transition"
+                                title="Download"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              onClick={e => { e.stopPropagation(); setRenameTarget(entry.name); setRenameValue(entry.name); }}
+                              className="p-1 rounded text-slate-500 hover:text-amber-400 hover:bg-white/5 transition"
+                              title="Rename"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={e => { e.stopPropagation(); setDeleteTarget(entry.name); }}
+                              className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-white/5 transition"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -859,6 +974,13 @@ export default function FileManagerPage() {
           )}
           <div className="border-t border-white/5 my-1" />
           <button
+            onClick={() => { openMoveDialog([contextMenu.entry.name]); setContextMenu(null); }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"
+          >
+            <FolderInput className="w-3.5 h-3.5 text-blue-400" />
+            Move to…
+          </button>
+          <button
             onClick={() => {
               const n = contextMenu.entry.name;
               zipCompress([n], n.replace(/\.[^.]+$/, "") + ".zip");
@@ -902,7 +1024,7 @@ export default function FileManagerPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
           <div className="bg-[#151515] border border-white/10 rounded-2xl p-6 w-full max-w-md mx-4 shadow-2xl">
             {/* Header */}
-            <div className="flex items-center gap-3 mb-5">
+            <div className="flex items-start gap-3 mb-5">
               <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
                 zipProgress.phase === "done" ? "bg-emerald-500/20" :
                 zipProgress.phase === "error" ? "bg-red-500/20" : "bg-amber-500/20"
@@ -914,7 +1036,7 @@ export default function FileManagerPage() {
                   : <FileArchive className="w-5 h-5 text-amber-400 animate-pulse" />
                 }
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-white truncate">
                   {zipProgress.phase === "done" ? "Compression complete" :
                    zipProgress.phase === "error" ? "Compression failed" :
@@ -927,6 +1049,15 @@ export default function FileManagerPage() {
                     : `${zipProgress.archiveName}`}
                 </p>
               </div>
+              {zipProgress.phase === "running" && (
+                <button
+                  onClick={cancelZip}
+                  className="flex-shrink-0 w-7 h-7 rounded-lg bg-white/5 hover:bg-red-500/20 text-slate-400 hover:text-red-400 flex items-center justify-center transition"
+                  title="Cancel compression"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* Progress bar */}
@@ -1010,6 +1141,129 @@ export default function FileManagerPage() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── New File Modal ──────────────────────────────────────────────── */}
+      {newFileOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+          <div className="bg-[#1e1e1e] border border-white/10 rounded-2xl shadow-2xl w-full max-w-3xl mx-4 flex flex-col overflow-hidden" style={{ height: "80vh" }}>
+            {/* VS Code-style title bar */}
+            <div className="flex items-center justify-between px-4 py-2 bg-[#323233] border-b border-[#444] flex-shrink-0">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <FilePlus className="w-3.5 h-3.5 text-pink-400" />
+                <span>New File in</span>
+                <span className="font-mono text-slate-400">{path}</span>
+              </div>
+              <button
+                onClick={() => setNewFileOpen(false)}
+                className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Filename input + tab bar */}
+            <div className="flex items-center gap-3 px-4 py-2 bg-[#2d2d2d] border-b border-[#444] flex-shrink-0">
+              <input
+                type="text"
+                value={newFileName}
+                onChange={e => setNewFileName(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") createNewFile(); }}
+                placeholder="filename.txt"
+                className="bg-[#1e1e1e] border border-white/15 text-white text-sm rounded px-2.5 py-1 outline-none focus:border-pink-500/50 font-mono w-56"
+              />
+              <span className="text-xs text-slate-500">{monacoLang(("." + newFileName.split(".").pop()) || ".txt")}</span>
+            </div>
+
+            {/* Editor */}
+            <div className="flex-1 min-h-0">
+              <Editor
+                height="100%"
+                theme="vs-dark"
+                language={monacoLang("." + (newFileName.split(".").pop() || "txt"))}
+                value={newFileContent}
+                onChange={v => setNewFileContent(v ?? "")}
+                options={{
+                  fontSize: 14,
+                  fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+                  minimap: { enabled: false },
+                  wordWrap: "on",
+                  lineNumbers: "on",
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 2,
+                  padding: { top: 8 },
+                }}
+              />
+            </div>
+
+            {/* Status bar / actions */}
+            <div className="flex items-center justify-between px-4 py-2 bg-[#007acc] text-white text-[11px] flex-shrink-0">
+              <span>New File</span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setNewFileOpen(false)}
+                  className="px-2.5 py-1 rounded bg-white/20 hover:bg-white/30 text-xs transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={createNewFile}
+                  disabled={newFileSaving || !newFileName.trim()}
+                  className="px-3 py-1 rounded bg-white text-[#007acc] font-semibold text-xs hover:bg-white/90 transition disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  <Save className="w-3 h-3" />
+                  {newFileSaving ? "Creating…" : "Create & Save"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Move Dialog ──────────────────────────────────────────────────── */}
+      {moveOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="bg-[#151515] border border-white/10 rounded-xl p-6 w-full max-w-sm mx-4 shadow-2xl">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center flex-shrink-0">
+                <FolderInput className="w-4 h-4 text-blue-400" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-white">Move {moveItems.length} item{moveItems.length !== 1 ? "s" : ""}</h3>
+                <p className="text-xs text-slate-500 mt-0.5 truncate max-w-[240px]">
+                  {moveItems.join(", ")}
+                </p>
+              </div>
+            </div>
+            <label className="text-xs text-slate-400 mb-1.5 block">Destination path</label>
+            <input
+              autoFocus
+              type="text"
+              value={moveDestination}
+              onChange={e => setMoveDestination(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") confirmMove(); if (e.key === "Escape") setMoveOpen(false); }}
+              placeholder="/path/to/destination"
+              className="w-full bg-white/5 border border-white/10 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-blue-500/50 font-mono mb-4"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setMoveOpen(false)}
+                className="px-3 py-1.5 rounded-lg bg-white/5 text-slate-300 text-sm hover:bg-white/10 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmMove}
+                disabled={!moveDestination.trim()}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm transition disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <FolderInput className="w-3.5 h-3.5" />
+                Move Here
+              </button>
+            </div>
           </div>
         </div>
       )}
