@@ -503,80 +503,6 @@ export default function FileManagerPage() {
   const selectedNames = Array.from(selected);
   const allNames = listing?.entries.map(e => e.name) || [];
 
-  // ── Full-screen editor overlay ──────────────────────────────────────────
-  if (fullScreen && previewEntry) {
-    return (
-      <div className="fixed inset-0 z-50 bg-[#1e1e1e] flex flex-col">
-        {/* VS Code-style title bar */}
-        <div className="flex items-center justify-between px-4 py-2 bg-[#323233] border-b border-[#444] text-xs text-slate-300 flex-shrink-0">
-          <div className="flex items-center gap-2">
-            {fileIcon(previewEntry)}
-            <span className="font-mono">{path === "/" ? `/${previewEntry.name}` : `${path}/${previewEntry.name}`}</span>
-            {editorDirty && <span className="w-2 h-2 rounded-full bg-white/50 ml-1" title="Unsaved changes" />}
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-slate-500">{monacoLang(previewEntry.ext)}</span>
-            <button
-              onClick={saveFile}
-              disabled={editSaving || !editorDirty}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white transition disabled:opacity-40 text-xs"
-            >
-              <Save className="w-3 h-3" />
-              {editSaving ? "Saving…" : "Save"}
-              <span className="text-slate-400 text-[10px]">Ctrl+S</span>
-            </button>
-            <button onClick={() => setFullScreen(false)} className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 transition" title="Exit full screen">
-              <Minimize2 className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Editor tabs bar */}
-        <div className="flex items-center bg-[#2d2d2d] border-b border-[#444] px-2 flex-shrink-0">
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-[#1e1e1e] border-t border-t-pink-500 text-xs text-white">
-            {fileIcon(previewEntry)}
-            <span>{previewEntry.name}</span>
-            {editorDirty && <span className="w-1.5 h-1.5 rounded-full bg-white/60 ml-1" />}
-          </div>
-        </div>
-
-        {previewLoading ? (
-          <div className="flex-1 flex items-center justify-center text-slate-500">
-            <RefreshCw className="w-5 h-5 animate-spin mr-2" />Loading…
-          </div>
-        ) : (
-          <div className="flex-1 min-h-0">
-            <Editor
-              height="100%"
-              theme="vs-dark"
-              language={monacoLang(previewEntry.ext)}
-              value={editContent}
-              onChange={v => { setEditContent(v ?? ""); setEditorDirty(true); }}
-              options={{
-                fontSize: 14,
-                fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
-                minimap: { enabled: true },
-                wordWrap: "off",
-                lineNumbers: "on",
-                renderWhitespace: "selection",
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                tabSize: 2,
-                padding: { top: 8 },
-              }}
-            />
-          </div>
-        )}
-
-        {/* Status bar */}
-        <div className="flex items-center justify-between px-4 py-0.5 bg-[#007acc] text-white text-[11px] flex-shrink-0">
-          <span>File Manager</span>
-          <span>{previewEntry.sizeHuman}</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex flex-col h-full gap-4">
       {/* Header */}
@@ -766,6 +692,7 @@ export default function FileManagerPage() {
                                 onClick={e => e.stopPropagation()}
                                 onChange={e => setRenameValue(e.target.value)}
                                 onKeyDown={e => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenameTarget(null); }}
+                                onBlur={() => { if (renameValue.trim() && renameValue !== renameTarget) rename(); else setRenameTarget(null); }}
                                 className="bg-white/10 border border-white/20 text-white rounded px-2 py-0.5 text-sm outline-none focus:border-pink-500/50"
                               />
                             ) : (
@@ -831,110 +758,6 @@ export default function FileManagerPage() {
           </div>
         </div>
 
-        {/* Preview / Editor Panel */}
-        {previewEntry && (
-          <div className="w-[420px] flex flex-col bg-[#1e1e1e] border border-white/5 rounded-xl overflow-hidden flex-shrink-0">
-            {/* VS Code-style tab bar */}
-            <div className="bg-[#2d2d2d] border-b border-[#444] flex items-center gap-0 flex-shrink-0">
-              <div className="flex items-center gap-1.5 px-3 py-2 bg-[#1e1e1e] border-t border-t-pink-500 text-xs text-white min-w-0">
-                {fileIcon(previewEntry)}
-                <span className="truncate max-w-[200px]">{previewEntry.name}</span>
-                {editorDirty && <span className="w-1.5 h-1.5 rounded-full bg-white/60 flex-shrink-0" title="Unsaved changes" />}
-              </div>
-              <div className="ml-auto flex items-center gap-1 pr-2">
-                {isTextFile(previewEntry.ext) && (
-                  <>
-                    <button
-                      onClick={saveFile}
-                      disabled={editSaving || !editorDirty}
-                      className="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition disabled:opacity-30"
-                      title="Save (Ctrl+S)"
-                    >
-                      <Save className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => setFullScreen(true)}
-                      className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/5 transition"
-                      title="Open in full screen editor"
-                    >
-                      <Maximize2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-                <button
-                  onClick={() => downloadFile(previewEntry.name)}
-                  className="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-white/5 transition"
-                  title="Download"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => { setPreviewEntry(null); setFullScreen(false); }}
-                  className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/5 transition"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* File info bar */}
-            <div className="flex items-center justify-between px-3 py-1.5 bg-[#252526] border-b border-[#444] text-[11px] text-slate-500">
-              <span className="font-mono">{monacoLang(previewEntry.ext)}</span>
-              <span>{previewEntry.sizeHuman} · {new Date(previewEntry.modified).toLocaleString()}</span>
-            </div>
-
-            <div className="flex-1 min-h-0">
-              {previewLoading ? (
-                <div className="flex items-center justify-center h-32 text-slate-500 text-sm">
-                  <RefreshCw className="w-4 h-4 animate-spin mr-2" />Loading…
-                </div>
-              ) : isTextFile(previewEntry.ext) ? (
-                <Editor
-                  height="100%"
-                  theme="vs-dark"
-                  language={monacoLang(previewEntry.ext)}
-                  value={editContent}
-                  onChange={v => { setEditContent(v ?? ""); setEditorDirty(true); }}
-                  options={{
-                    fontSize: 12,
-                    fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                    minimap: { enabled: false },
-                    wordWrap: "on",
-                    lineNumbers: "on",
-                    renderWhitespace: "none",
-                    scrollBeyondLastLine: false,
-                    automaticLayout: true,
-                    tabSize: 2,
-                    padding: { top: 4 },
-                    glyphMargin: false,
-                    folding: true,
-                    lineDecorationsWidth: 4,
-                  }}
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center h-40 text-slate-500 text-sm gap-2">
-                  {fileIcon(previewEntry)}
-                  <span>No text preview available</span>
-                  <button
-                    onClick={() => downloadFile(previewEntry.name)}
-                    className="text-xs text-pink-400 hover:text-pink-300 transition flex items-center gap-1"
-                  >
-                    <Download className="w-3 h-3" />Download to view
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* VS Code-style status bar */}
-            <div className="flex items-center justify-between px-3 py-0.5 bg-[#007acc] text-white text-[11px] flex-shrink-0">
-              <span>File Manager</span>
-              <div className="flex items-center gap-3">
-                {editorDirty && <span className="opacity-70">● Unsaved</span>}
-                <span>{monacoLang(previewEntry.ext)}</span>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Right-click Context Menu */}
@@ -949,17 +772,8 @@ export default function FileManagerPage() {
               onClick={() => { openFile(contextMenu.entry); setContextMenu(null); }}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"
             >
-              <Eye className="w-3.5 h-3.5 text-blue-400" />
-              Open / Edit
-            </button>
-          )}
-          {contextMenu.entry.type === "file" && isTextFile(contextMenu.entry.ext) && (
-            <button
-              onClick={() => { openFile(contextMenu.entry); setFullScreen(true); setContextMenu(null); }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"
-            >
-              <Maximize2 className="w-3.5 h-3.5 text-purple-400" />
-              Open in Full Editor
+              <Code className="w-3.5 h-3.5 text-blue-400" />
+              Edit
             </button>
           )}
           {contextMenu.entry.ext.toLowerCase() === ".zip" && (
@@ -1141,6 +955,128 @@ export default function FileManagerPage() {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── File Editor Modal ───────────────────────────────────────────── */}
+      {previewEntry && (
+        <div className={`fixed z-50 ${fullScreen ? "inset-0" : "inset-0 flex items-center justify-center bg-black/70 backdrop-blur-sm"}`}>
+          <div
+            className={`bg-[#1e1e1e] flex flex-col overflow-hidden shadow-2xl
+              ${fullScreen ? "w-full h-full" : "w-full max-w-4xl mx-4 border border-white/10 rounded-2xl"}`}
+            style={fullScreen ? {} : { height: "85vh" }}
+          >
+            {/* VS Code title bar */}
+            <div className="flex items-center justify-between px-4 py-2 bg-[#323233] border-b border-[#444] flex-shrink-0">
+              <div className="flex items-center gap-2 text-xs text-slate-300 min-w-0">
+                {fileIcon(previewEntry)}
+                <span className="font-mono truncate">{path === "/" ? `/${previewEntry.name}` : `${path}/${previewEntry.name}`}</span>
+                {editorDirty && <span className="w-2 h-2 rounded-full bg-white/50 ml-1 flex-shrink-0" title="Unsaved changes" />}
+              </div>
+              <div className="flex items-center gap-1.5 flex-shrink-0 ml-3">
+                <span className="text-xs text-slate-500 mr-1 hidden sm:inline">{monacoLang(previewEntry.ext)}</span>
+                {isTextFile(previewEntry.ext) && (
+                  <button
+                    onClick={saveFile}
+                    disabled={editSaving || !editorDirty}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-xs transition disabled:opacity-40"
+                  >
+                    <Save className="w-3 h-3" />
+                    {editSaving ? "Saving…" : "Save"}
+                    <span className="text-slate-400 text-[10px] hidden sm:inline ml-0.5">Ctrl+S</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => downloadFile(previewEntry.name)}
+                  className="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-white/10 transition"
+                  title="Download"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setFullScreen(!fullScreen)}
+                  className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 transition"
+                  title={fullScreen ? "Exit full screen" : "Full screen"}
+                >
+                  {fullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  onClick={() => { setPreviewEntry(null); setFullScreen(false); }}
+                  className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 transition"
+                  title="Close"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Tab bar */}
+            <div className="flex items-center bg-[#2d2d2d] border-b border-[#444] px-2 flex-shrink-0">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1e1e1e] border-t border-t-pink-500 text-xs text-white">
+                {fileIcon(previewEntry)}
+                <span>{previewEntry.name}</span>
+                {editorDirty && <span className="w-1.5 h-1.5 rounded-full bg-white/60 ml-1" />}
+              </div>
+            </div>
+
+            {/* File info bar */}
+            <div className="flex items-center justify-between px-3 py-1.5 bg-[#252526] border-b border-[#444] text-[11px] text-slate-500 flex-shrink-0">
+              <span className="font-mono">{monacoLang(previewEntry.ext)}</span>
+              <span>{previewEntry.sizeHuman} · {new Date(previewEntry.modified).toLocaleString()}</span>
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 min-h-0">
+              {previewLoading ? (
+                <div className="flex items-center justify-center h-full text-slate-500 text-sm">
+                  <RefreshCw className="w-4 h-4 animate-spin mr-2" />Loading…
+                </div>
+              ) : isTextFile(previewEntry.ext) ? (
+                <Editor
+                  height="100%"
+                  theme="vs-dark"
+                  language={monacoLang(previewEntry.ext)}
+                  value={editContent}
+                  onChange={v => { setEditContent(v ?? ""); setEditorDirty(true); }}
+                  options={{
+                    fontSize: 14,
+                    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
+                    minimap: { enabled: fullScreen },
+                    wordWrap: "on",
+                    lineNumbers: "on",
+                    renderWhitespace: "selection",
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                    tabSize: 2,
+                    padding: { top: 8 },
+                    glyphMargin: fullScreen,
+                    folding: true,
+                  }}
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center h-full text-slate-500 text-sm gap-3">
+                  {fileIcon(previewEntry)}
+                  <span>No text preview available</span>
+                  <button
+                    onClick={() => downloadFile(previewEntry.name)}
+                    className="text-xs text-pink-400 hover:text-pink-300 transition flex items-center gap-1"
+                  >
+                    <Download className="w-3 h-3" />Download to view
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* VS Code status bar */}
+            <div className="flex items-center justify-between px-4 py-0.5 bg-[#007acc] text-white text-[11px] flex-shrink-0">
+              <span>File Manager</span>
+              <div className="flex items-center gap-3">
+                {editorDirty && <span className="opacity-70">● Unsaved</span>}
+                <span>{monacoLang(previewEntry.ext)}</span>
+                <span>{previewEntry.sizeHuman}</span>
+              </div>
+            </div>
           </div>
         </div>
       )}
