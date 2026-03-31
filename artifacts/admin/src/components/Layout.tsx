@@ -4,7 +4,7 @@ import { logout as apiLogout } from "@/lib/api";
 import {
   LayoutDashboard, Users, Settings, ScrollText, Database, LogOut, ShieldCheck,
   Menu, X, Terminal, Palette, ShieldAlert, User, ChevronDown, UserCheck,
-  SlidersHorizontal, FolderOpen
+  SlidersHorizontal, FolderOpen, Mail
 } from "lucide-react";
 import { useState } from "react";
 
@@ -14,6 +14,7 @@ const navItems = [
   { href: "/admins", label: "Admins", icon: ShieldAlert, perm: "admins" },
   { href: "/roles", label: "Roles", icon: UserCheck, perm: "admins" },
   { href: "/config", label: "Config", icon: SlidersHorizontal, perm: null },
+  { href: "/email", label: "Email", icon: Mail, perm: null },
   { href: "/files", label: "File Manager", icon: FolderOpen, perm: null },
   { href: "/settings", label: "Settings", icon: Settings, perm: null },
   { href: "/interface", label: "Interface", icon: Palette, perm: null },

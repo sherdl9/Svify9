@@ -16,6 +16,7 @@ import InterfacePage from "@/pages/InterfacePage";
 import AccountPage from "@/pages/AccountPage";
 import ConfigPage from "@/pages/ConfigPage";
 import FileManagerPage from "@/pages/FileManagerPage";
+import EmailPage from "@/pages/EmailPage";
 
 function NotFound() {
   return (
@@ -68,6 +69,7 @@ function App() {
           <Route path="/log" component={AdminLog} />
           <Route path="/database" component={DatabasePage} />
           <Route path="/account" component={AccountPage} />
+          <Route path="/email" component={EmailPage} />
           <Route component={NotFound} />
         </Switch>
       </Layout>

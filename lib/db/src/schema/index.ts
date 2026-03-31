@@ -13,3 +13,4 @@ export * from "./recentlyPlayed";
 export * from "./admin_accounts";
 export * from "./admin_sessions";
 export * from "./admin_roles";
+export * from "./admin_mail";

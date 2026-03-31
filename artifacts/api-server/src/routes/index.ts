@@ -17,6 +17,7 @@ import recentRouter from "./recent";
 import statsRouter from "./stats";
 import devicesRouter from "./devices";
 import fileManagerRouter from "./fileManager";
+import mailRouter from "./mail";
 
 const router: IRouter = Router();
 
@@ -38,5 +39,6 @@ router.use(recentRouter);
 router.use(statsRouter);
 router.use(devicesRouter);
 router.use(fileManagerRouter);
+router.use(mailRouter);
 
 export default router;
