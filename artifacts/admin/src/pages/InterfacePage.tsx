@@ -4,21 +4,20 @@ import { apiFetch, apiJSON, getToken } from "@/lib/api";
 import {
   Monitor, Smartphone, Save, RefreshCw, Bot, Send, X, ChevronLeft, ChevronRight,
   Zap, Check, Loader2, Code2, RotateCcw, Copy, ExternalLink, Eye,
-  Folder, FileText, File, Image, Music, Video, Archive, Code,
-  Upload, Trash2, Download, Plus, ArrowLeft, AlertTriangle,
+  Folder, FolderOpen, FileText, File, Image, Music, Video, Archive, Code,
+  Upload, Trash2, Download, Plus, AlertTriangle,
   Pencil, FileArchive, Maximize2, Minimize2, PackageOpen,
   FolderInput, FilePlus, FilePlus2, Search, Paperclip, XCircle,
 } from "lucide-react";
 
-// ── Types ────────────────────────────────────────────────────────────────────
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Entry {
   name: string; type: "file" | "dir"; size: number;
   sizeHuman: string; modified: string; ext: string;
 }
-interface BreadcrumbItem { name: string; path: string }
-interface DirListing { path: string; entries: Entry[]; breadcrumb: BreadcrumbItem[] }
-interface ContextMenu { x: number; y: number; entry: Entry }
+interface DirListing { path: string; entries: Entry[]; breadcrumb: { name: string; path: string }[] }
+interface ContextMenuState { x: number; y: number; entry: Entry; fullPath: string; parentPath: string }
 interface ZipProgress {
   percent: number; processedBytes: number; totalBytes: number; bytesPerSec: number;
   currentFile: string; processedEntries: number; totalEntries: number;
@@ -26,20 +25,14 @@ interface ZipProgress {
   doneInfo?: { archiveName: string; size: number; sizeHuman: string; path: string };
   errorMsg?: string;
 }
-
 interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  pending?: boolean;
-  attachments?: Attachment[];
+  role: "user" | "assistant"; content: string; pending?: boolean; attachments?: Attachment[];
 }
 interface Attachment {
-  name: string; mimeType: string;
-  data: string; // base64 for images, raw text for code
-  isImage: boolean;
+  name: string; mimeType: string; data: string; isImage: boolean;
 }
 
-// ── Constants ────────────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const LANG_MAP: Record<string, string> = {
   ".js": "javascript", ".jsx": "javascript", ".ts": "typescript", ".tsx": "typescript",
@@ -49,7 +42,6 @@ const LANG_MAP: Record<string, string> = {
   ".sh": "shell", ".bash": "shell", ".sql": "sql",
   ".md": "markdown", ".ini": "ini", ".csv": "plaintext", ".txt": "plaintext",
 };
-
 const monacoLang = (ext: string) => LANG_MAP[ext.toLowerCase()] || "plaintext";
 
 const isTextFile = (ext: string) => [
@@ -155,41 +147,42 @@ function AIMessage({ msg, onApply }: { msg: ChatMessage; onApply?: (code: string
   );
 }
 
-// ── Main Component ────────────────────────────────────────────────────────────
+// ── Constants ─────────────────────────────────────────────────────────────────
 
-// ── Quick-access project roots ────────────────────────────────────────────────
 const PROJECT_ROOTS = [
-  { label: "Svify", path: "/artifacts/svify/src", color: "text-pink-400" },
-  { label: "Admin", path: "/artifacts/admin/src", color: "text-violet-400" },
-  { label: "API",   path: "/artifacts/api-server/src", color: "text-emerald-400" },
-  { label: "Root",  path: "/",                   color: "text-slate-400" },
+  { label: "Svify", path: "/artifacts/svify/src", color: "text-pink-400", previewApp: "svify" as const },
+  { label: "Admin", path: "/artifacts/admin/src", color: "text-violet-400", previewApp: "admin" as const },
+  { label: "API",   path: "/artifacts/api-server/src", color: "text-emerald-400", previewApp: null },
+  { label: "Root",  path: "/",                   color: "text-slate-400", previewApp: null },
 ];
-
 const DEFAULT_PATH = "/artifacts/svify/src";
+
+// ── Main Component ────────────────────────────────────────────────────────────
 
 export default function InterfacePage() {
 
-  // ── File Manager state ────────────────────────────────────────────────────
-  const [fmPath, setFmPath] = useState(DEFAULT_PATH);
-  const [listing, setListing] = useState<DirListing | null>(null);
-  const [fmLoading, setFmLoading] = useState(false);
+  // ── File Tree state ───────────────────────────────────────────────────────
+  const [treeRoot, setTreeRoot] = useState(DEFAULT_PATH);
+  const [dirCache, setDirCache] = useState<Map<string, Entry[]>>(new Map());
+  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set([DEFAULT_PATH]));
+  const [loadingPaths, setLoadingPaths] = useState<Set<string>>(new Set());
+  const [activeDir, setActiveDir] = useState(DEFAULT_PATH);
+
+  // ── File ops state ────────────────────────────────────────────────────────
   const [fmMsg, setFmMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleteBulkConfirm, setDeleteBulkConfirm] = useState(false);
-  const [deletingBulk, setDeletingBulk] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ path: string; name: string } | null>(null);
   const [mkdirMode, setMkdirMode] = useState(false);
   const [mkdirName, setMkdirName] = useState("");
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState("");
-  const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [zipping, setZipping] = useState(false);
   const [unzipping, setUnzipping] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<ZipProgress | null>(null);
   const [newFileOpen, setNewFileOpen] = useState(false);
-  const [newFileName, setNewFileName] = useState("untitled.txt");
+  const [newFileName, setNewFileName] = useState("untitled.tsx");
   const [newFileContent, setNewFileContent] = useState("");
   const [newFileSaving, setNewFileSaving] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -229,62 +222,81 @@ export default function InterfacePage() {
   const attachInputRef = useRef<HTMLInputElement>(null);
   const previewIframeRef = useRef<HTMLIFrameElement>(null);
 
-  // ── Flash message ──────────────────────────────────────────────────────────
+  // ── Flash ──────────────────────────────────────────────────────────────────
   const flash = (text: string, type: "success" | "error" = "success") => {
     setFmMsg({ text, type });
     setTimeout(() => setFmMsg(null), 4000);
   };
 
-  // ── File Manager logic ────────────────────────────────────────────────────
+  // ── Tree logic ────────────────────────────────────────────────────────────
 
-  const loadDir = useCallback(async (p: string = fmPath) => {
-    setFmLoading(true);
-    setSelected(new Set());
-    setSearchQuery("");
+  const loadTreeDir = useCallback(async (path: string): Promise<Entry[]> => {
+    setLoadingPaths(prev => { const s = new Set(prev); s.add(path); return s; });
     try {
-      const data: DirListing = await apiJSON(`/admin/files?path=${encodeURIComponent(p)}`);
-      setListing(data);
-      setFmPath(p);
-    } catch (e: any) { flash(e.message, "error"); }
-    finally { setFmLoading(false); }
-  }, [fmPath]);
+      const data: DirListing = await apiJSON(`/admin/files?path=${encodeURIComponent(path)}`);
+      setDirCache(prev => new Map(prev).set(path, data.entries));
+      return data.entries;
+    } catch (e: any) {
+      flash(e.message, "error");
+      return [];
+    } finally {
+      setLoadingPaths(prev => { const s = new Set(prev); s.delete(path); return s; });
+    }
+  }, []);
 
-  useEffect(() => { loadDir(DEFAULT_PATH); }, []);
+  const toggleFolder = useCallback(async (path: string) => {
+    if (expandedPaths.has(path)) {
+      setExpandedPaths(prev => { const s = new Set(prev); s.delete(path); return s; });
+    } else {
+      setExpandedPaths(prev => new Set(prev).add(path));
+      if (!dirCache.has(path)) {
+        await loadTreeDir(path);
+      }
+    }
+  }, [expandedPaths, dirCache, loadTreeDir]);
 
-  useEffect(() => { const h = () => setContextMenu(null); window.addEventListener("click", h); return () => window.removeEventListener("click", h); }, []);
-
-  const navigate = (p: string) => loadDir(p);
-
-  const goUp = () => {
-    if (fmPath === "/") return;
-    const parts = fmPath.split("/").filter(Boolean);
-    parts.pop();
-    navigate(parts.length === 0 ? "/" : "/" + parts.join("/"));
+  const refreshDir = async (path: string) => {
+    setDirCache(prev => { const m = new Map(prev); m.delete(path); return m; });
+    await loadTreeDir(path);
   };
 
-  const entryFullPath = (name: string) => fmPath === "/" ? `/${name}` : `${fmPath}/${name}`;
+  const changeRoot = async (newRoot: string) => {
+    setTreeRoot(newRoot);
+    setActiveDir(newRoot);
+    setExpandedPaths(new Set([newRoot]));
+    setDirCache(new Map());
+    setSearchQuery("");
+    await loadTreeDir(newRoot);
+  };
 
-  const openFile = async (entry: Entry) => {
-    if (!isTextFile(entry.ext) && !isImageFile(entry.ext)) { flash("This file type cannot be previewed.", "error"); return; }
+  // Initial load
+  useEffect(() => { loadTreeDir(DEFAULT_PATH); }, []);
+
+  // Context menu dismiss
+  useEffect(() => {
+    const h = () => setContextMenu(null);
+    window.addEventListener("click", h);
+    return () => window.removeEventListener("click", h);
+  }, []);
+
+  // ── File ops ──────────────────────────────────────────────────────────────
+
+  const openFile = async (entry: Entry, fullPath: string) => {
+    if (!isTextFile(entry.ext) && !isImageFile(entry.ext)) {
+      flash("This file type cannot be previewed.", "error"); return;
+    }
     setEditorEntry(entry);
-    setEditorPath(entryFullPath(entry.name));
+    setEditorPath(fullPath);
     setEditorDirty(false);
-    setEditorContent("");
-    setEditorLive("");
+    setEditorContent(""); setEditorLive("");
     if (isTextFile(entry.ext)) {
       setEditorLoading(true);
       try {
-        const r = await apiJSON(`/admin/files/read?path=${encodeURIComponent(entryFullPath(entry.name))}`);
-        setEditorContent(r.content);
-        setEditorLive(r.content);
+        const r = await apiJSON(`/admin/files/read?path=${encodeURIComponent(fullPath)}`);
+        setEditorContent(r.content); setEditorLive(r.content);
       } catch (e: any) { setEditorContent(`// Error: ${e.message}`); }
       finally { setEditorLoading(false); }
     }
-  };
-
-  const clickEntry = (entry: Entry) => {
-    if (entry.type === "dir") navigate(entryFullPath(entry.name));
-    else openFile(entry);
   };
 
   const saveEditor = async () => {
@@ -307,9 +319,9 @@ export default function InterfacePage() {
     return () => window.removeEventListener("keydown", h);
   }, [editorEntry, editorLive]);
 
-  const downloadFile = (name: string) => {
+  const downloadFile = (name: string, fullPath: string) => {
     const token = getToken();
-    fetch(`/api/admin/files/download?path=${encodeURIComponent(entryFullPath(name))}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`/api/admin/files/download?path=${encodeURIComponent(fullPath)}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.blob()).then(blob => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a"); a.href = url; a.download = name; a.click();
@@ -324,7 +336,7 @@ export default function InterfacePage() {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       setUploadProgress(`Uploading ${file.name} (${i + 1}/${files.length})…`);
-      const form = new FormData(); form.append("file", file); form.append("path", fmPath);
+      const form = new FormData(); form.append("file", file); form.append("path", activeDir);
       try {
         const token = getToken();
         const res = await fetch("/api/admin/files/upload", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
@@ -333,100 +345,99 @@ export default function InterfacePage() {
       } catch (e: any) { flash(`Failed: ${e.message}`, "error"); }
     }
     setUploading(false); setUploadProgress("");
-    if (ok > 0) flash(`Uploaded ${ok} file${ok > 1 ? "s" : ""}`);
-    loadDir(fmPath);
+    if (ok > 0) { flash(`Uploaded ${ok} file${ok > 1 ? "s" : ""}`); }
+    await refreshDir(activeDir);
+    setExpandedPaths(prev => new Set(prev).add(activeDir));
   };
 
   const handleDrop = (e: React.DragEvent) => { e.preventDefault(); handleUpload(e.dataTransfer.files); };
 
-  const toggleSelect = (name: string) => setSelected(prev => { const s = new Set(prev); s.has(name) ? s.delete(name) : s.add(name); return s; });
-
-  const deleteEntry = async (name: string) => {
+  const deleteEntry = async (fullPath: string, name: string) => {
     try {
-      await apiJSON(`/admin/files?path=${encodeURIComponent(entryFullPath(name))}`, { method: "DELETE" });
+      await apiJSON(`/admin/files?path=${encodeURIComponent(fullPath)}`, { method: "DELETE" });
       flash(`Deleted "${name}"`);
       setDeleteTarget(null);
-      if (editorEntry?.name === name) setEditorEntry(null);
-      loadDir(fmPath);
+      if (editorPath === fullPath) setEditorEntry(null);
+      const parentPath = fullPath.substring(0, fullPath.lastIndexOf("/")) || "/";
+      await refreshDir(parentPath);
+      setExpandedPaths(prev => { const s = new Set(prev); s.delete(fullPath); return s; });
     } catch (e: any) { flash(e.message, "error"); }
-  };
-
-  const deleteSelected = async () => {
-    setDeletingBulk(true);
-    let failed = 0;
-    for (const name of selectedNames) {
-      try {
-        await apiJSON(`/admin/files?path=${encodeURIComponent(entryFullPath(name))}`, { method: "DELETE" });
-        if (editorEntry?.name === name) setEditorEntry(null);
-      } catch { failed++; }
-    }
-    setSelected(new Set()); setDeleteBulkConfirm(false); setDeletingBulk(false);
-    flash(failed === 0 ? `Deleted ${selectedNames.length} item(s)` : `Deleted with ${failed} error(s)`, failed > 0 ? "error" : "success");
-    loadDir(fmPath);
   };
 
   const mkdir = async () => {
     if (!mkdirName.trim()) return;
     try {
-      await apiJSON(`/admin/files/mkdir`, { method: "POST", body: JSON.stringify({ path: fmPath, name: mkdirName.trim() }) });
+      await apiJSON(`/admin/files/mkdir`, { method: "POST", body: JSON.stringify({ path: activeDir, name: mkdirName.trim() }) });
       flash(`Created "${mkdirName}"`);
-      setMkdirMode(false); setMkdirName(""); loadDir(fmPath);
+      setMkdirMode(false); setMkdirName("");
+      await refreshDir(activeDir);
+      setExpandedPaths(prev => new Set(prev).add(activeDir));
     } catch (e: any) { flash(e.message, "error"); }
   };
 
   const rename = async () => {
     if (!renameTarget || !renameValue.trim()) return;
+    const parentPath = renameTarget.substring(0, renameTarget.lastIndexOf("/")) || "/";
     try {
-      await apiJSON(`/admin/files/rename`, { method: "POST", body: JSON.stringify({ path: entryFullPath(renameTarget), newName: renameValue.trim() }) });
+      await apiJSON(`/admin/files/rename`, { method: "POST", body: JSON.stringify({ path: renameTarget, newName: renameValue.trim() }) });
       flash(`Renamed`);
-      setRenameTarget(null); setRenameValue(""); loadDir(fmPath);
+      setRenameTarget(null); setRenameValue("");
+      await refreshDir(parentPath);
     } catch (e: any) { flash(e.message, "error"); }
   };
 
   const confirmMove = async () => {
     if (!moveDestination.trim() || !moveItems.length) return;
     let ok = 0;
-    for (const name of moveItems) {
-      try { await apiJSON(`/admin/files/move`, { method: "POST", body: JSON.stringify({ path: entryFullPath(name), destDir: moveDestination.trim() }) }); ok++; }
+    for (const fullPath of moveItems) {
+      try { await apiJSON(`/admin/files/move`, { method: "POST", body: JSON.stringify({ path: fullPath, destDir: moveDestination.trim() }) }); ok++; }
       catch (e: any) { flash(`Failed: ${e.message}`, "error"); }
     }
-    if (ok > 0) flash(`Moved ${ok} item(s) to ${moveDestination}`);
-    setMoveOpen(false); setMoveItemsState([]); setSelected(new Set()); loadDir(fmPath);
+    if (ok > 0) flash(`Moved ${ok} item(s)`);
+    setMoveOpen(false); setMoveItemsState([]);
+    const parentPaths = new Set(moveItems.map(p => p.substring(0, p.lastIndexOf("/")) || "/"));
+    parentPaths.add(moveDestination.trim());
+    for (const p of parentPaths) {
+      if (expandedPaths.has(p) || dirCache.has(p)) await refreshDir(p);
+    }
   };
 
   const createNewFile = async () => {
     if (!newFileName.trim()) return;
     setNewFileSaving(true);
+    const fullPath = `${activeDir}/${newFileName.trim()}`.replace("//", "/");
     try {
-      await apiJSON(`/admin/files/write`, { method: "POST", body: JSON.stringify({ path: entryFullPath(newFileName.trim()), content: newFileContent }) });
+      await apiJSON(`/admin/files/write`, { method: "POST", body: JSON.stringify({ path: fullPath, content: newFileContent }) });
       flash(`Created "${newFileName}"`);
-      setNewFileOpen(false); setNewFileName("untitled.txt"); setNewFileContent(""); loadDir(fmPath);
+      setNewFileOpen(false); setNewFileName("untitled.tsx"); setNewFileContent("");
+      await refreshDir(activeDir);
+      setExpandedPaths(prev => new Set(prev).add(activeDir));
     } catch (e: any) { flash(e.message, "error"); }
     finally { setNewFileSaving(false); }
   };
 
-  const unzip = async (entry: Entry) => {
-    setUnzipping(entry.name);
+  const unzip = async (fullPath: string, name: string) => {
+    setUnzipping(fullPath);
     try {
-      const r = await apiJSON(`/admin/files/unzip`, { method: "POST", body: JSON.stringify({ path: entryFullPath(entry.name) }) });
+      const r = await apiJSON(`/admin/files/unzip`, { method: "POST", body: JSON.stringify({ path: fullPath }) });
       flash(`Extracted ${r.entries} file(s) to ${r.extractedTo}`);
-      loadDir(fmPath);
+      const parentPath = fullPath.substring(0, fullPath.lastIndexOf("/")) || "/";
+      await refreshDir(parentPath);
     } catch (e: any) { flash(e.message, "error"); }
     finally { setUnzipping(null); }
   };
 
-  const zipCompress = async (fileNames: string[], archiveName = "archive.zip") => {
+  const zipCompress = async (filePaths: string[], archiveName = "archive.zip", destDir: string) => {
     const safeName = archiveName.replace(/\.zip$/i, "") + ".zip";
     const ctrl = new AbortController(); abortZipRef.current = ctrl;
     setZipping(true);
     setZipProgress({ percent: 0, processedBytes: 0, totalBytes: 0, bytesPerSec: 0, currentFile: "", processedEntries: 0, totalEntries: 0, phase: "running", archiveName: safeName });
     try {
       const token = getToken();
-      const paths = fileNames.map(n => entryFullPath(n));
       const res = await fetch("/api/admin/files/zip", {
         method: "POST", signal: ctrl.signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ paths, archiveName: safeName, destDir: fmPath }),
+        body: JSON.stringify({ paths: filePaths, archiveName: safeName, destDir }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
       const reader = res.body.getReader(); const decoder = new TextDecoder(); let buf = "";
@@ -440,7 +451,7 @@ export default function InterfacePage() {
             const ev = JSON.parse(line);
             if (ev.type === "start") setZipProgress(p => p ? { ...p, totalEntries: ev.totalEntries, totalBytes: ev.totalBytes } : p);
             else if (ev.type === "progress") setZipProgress(p => p ? { ...p, percent: ev.percent, processedBytes: ev.processedBytes, totalBytes: ev.totalBytes, bytesPerSec: ev.bytesPerSec, currentFile: ev.currentFile, processedEntries: ev.processedEntries, totalEntries: ev.totalEntries } : p);
-            else if (ev.type === "done") { setZipProgress(p => p ? { ...p, percent: 100, phase: "done", doneInfo: { archiveName: ev.archiveName, size: ev.size, sizeHuman: ev.sizeHuman, path: ev.path } } : p); loadDir(fmPath); }
+            else if (ev.type === "done") { setZipProgress(p => p ? { ...p, percent: 100, phase: "done", doneInfo: { archiveName: ev.archiveName, size: ev.size, sizeHuman: ev.sizeHuman, path: ev.path } } : p); refreshDir(destDir); }
             else if (ev.type === "error") setZipProgress(p => p ? { ...p, phase: "error", errorMsg: ev.message } : p);
           } catch {}
         }
@@ -464,17 +475,10 @@ export default function InterfacePage() {
       await new Promise<void>(resolve => {
         const reader = new FileReader();
         if (isImg) {
-          reader.onload = () => {
-            const b64 = (reader.result as string).split(",")[1];
-            atts.push({ name: file.name, mimeType: file.type || "image/png", data: b64, isImage: true });
-            resolve();
-          };
+          reader.onload = () => { const b64 = (reader.result as string).split(",")[1]; atts.push({ name: file.name, mimeType: file.type || "image/png", data: b64, isImage: true }); resolve(); };
           reader.readAsDataURL(file);
         } else {
-          reader.onload = () => {
-            atts.push({ name: file.name, mimeType: "text/plain", data: reader.result as string, isImage: false });
-            resolve();
-          };
+          reader.onload = () => { atts.push({ name: file.name, mimeType: "text/plain", data: reader.result as string, isImage: false }); resolve(); };
           reader.readAsText(file);
         }
       });
@@ -495,7 +499,6 @@ export default function InterfacePage() {
       const body: any = { messages: history };
       if (editorEntry && editorContent) body.fileContext = { path: editorPath, content: editorContent };
       if (atts.length > 0) body.attachments = atts.map(a => ({ name: a.name, mimeType: a.mimeType, data: a.data, isImage: a.isImage }));
-
       const res = await apiFetch("/admin/ai/chat", { method: "POST", body: JSON.stringify(body) });
       const reader = res.body!.getReader(); const decoder = new TextDecoder(); let full = "";
       while (true) {
@@ -515,16 +518,155 @@ export default function InterfacePage() {
 
   const handleApplyCode = (code: string) => { if (!editorEntry) return; setEditorLive(code); setEditorDirty(true); };
 
-  // ── Filtered entries ──────────────────────────────────────────────────────
-  const selectedNames = Array.from(selected);
-  const allNames = listing?.entries?.map(e => e.name) ?? [];
-  const filteredEntries = searchQuery.trim()
-    ? listing?.entries?.filter(e => e.name.toLowerCase().includes(searchQuery.toLowerCase())) ?? []
-    : listing?.entries ?? [];
+  // ── Tree renderer ─────────────────────────────────────────────────────────
 
+  const renderTree = (parentPath: string, depth: number): React.ReactNode => {
+    const entries = dirCache.get(parentPath) ?? [];
+    const sorted = [...entries].sort((a, b) => {
+      if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+    });
+
+    const filtered = searchQuery.trim()
+      ? sorted.filter(e => e.name.toLowerCase().includes(searchQuery.toLowerCase()))
+      : sorted;
+
+    if (filtered.length === 0 && !loadingPaths.has(parentPath)) {
+      if (depth === 0) return (
+        <div className="flex flex-col items-center justify-center py-10 text-slate-600 text-xs gap-2">
+          <FilePlus2 className="w-6 h-6 opacity-30" />
+          <span>{searchQuery ? "No matches" : "Empty — drop files here"}</span>
+        </div>
+      );
+      return null;
+    }
+
+    return filtered.map(entry => {
+      const fullPath = parentPath === "/" ? `/${entry.name}` : `${parentPath}/${entry.name}`;
+      const isExpanded = expandedPaths.has(fullPath);
+      const isLoading = loadingPaths.has(fullPath);
+      const isActive = editorPath === fullPath;
+      const isRenaming = renameTarget === fullPath;
+
+      if (entry.type === "dir") {
+        return (
+          <div key={fullPath}>
+            <div
+              className={`flex items-center h-[26px] cursor-pointer select-none group/row relative transition-colors ${isActive ? "bg-white/8" : "hover:bg-white/4"}`}
+              style={{ paddingLeft: 6 + depth * 12 }}
+              onClick={() => { setActiveDir(fullPath); toggleFolder(fullPath); }}
+              onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setActiveDir(fullPath); setContextMenu({ x: e.clientX, y: e.clientY, entry, fullPath, parentPath }); }}
+            >
+              {/* Expand chevron */}
+              <div className="w-4 h-4 flex items-center justify-center flex-shrink-0">
+                {isLoading
+                  ? <Loader2 className="w-3 h-3 text-slate-600 animate-spin" />
+                  : <ChevronRight className={`w-3 h-3 text-slate-600 transition-transform duration-100 ${isExpanded ? "rotate-90" : ""}`} />
+                }
+              </div>
+              {/* Folder icon */}
+              {isExpanded
+                ? <FolderOpen className="w-3.5 h-3.5 text-amber-300 flex-shrink-0 mr-1.5" />
+                : <Folder className="w-3.5 h-3.5 text-amber-400/80 flex-shrink-0 mr-1.5" />
+              }
+              {/* Name or rename input */}
+              {isRenaming ? (
+                <input autoFocus type="text" value={renameValue}
+                  onClick={e => e.stopPropagation()}
+                  onChange={e => setRenameValue(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenameTarget(null); }}
+                  onBlur={() => { if (renameValue.trim()) rename(); else setRenameTarget(null); }}
+                  className="flex-1 bg-[#2a3142] border border-blue-500/50 text-white rounded px-1.5 py-0 text-[13px] outline-none min-w-0 mr-2"
+                />
+              ) : (
+                <>
+                  <span className="text-[13px] text-slate-200 truncate flex-1 leading-none">{entry.name}</span>
+                  {/* Hover actions */}
+                  <div className="hidden group-hover/row:flex items-center gap-0.5 ml-auto pr-1.5 flex-shrink-0">
+                    <button onClick={e => { e.stopPropagation(); setActiveDir(fullPath); setNewFileName(""); setNewFileOpen(true); }}
+                      className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-slate-200 transition-colors" title="New file in this folder">
+                      <FilePlus className="w-3 h-3" />
+                    </button>
+                    <button onClick={e => { e.stopPropagation(); setActiveDir(fullPath); setMkdirName(""); setMkdirMode(true); }}
+                      className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-slate-200 transition-colors" title="New folder inside">
+                      <Plus className="w-3 h-3" />
+                    </button>
+                    <button onClick={e => { e.stopPropagation(); setRenameTarget(fullPath); setRenameValue(entry.name); }}
+                      className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-amber-400 transition-colors" title="Rename">
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                    <button onClick={e => { e.stopPropagation(); setDeleteTarget({ path: fullPath, name: entry.name }); }}
+                      className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-red-400 transition-colors" title="Delete">
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+            {isExpanded && (
+              <div>
+                {loadingPaths.has(fullPath) && !dirCache.has(fullPath) && (
+                  <div className="flex items-center gap-1.5 text-slate-600 text-[11px] h-6" style={{ paddingLeft: 6 + (depth + 1) * 12 + 16 }}>
+                    <Loader2 className="w-3 h-3 animate-spin" /> Loading…
+                  </div>
+                )}
+                {renderTree(fullPath, depth + 1)}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      // File row
+      return (
+        <div
+          key={fullPath}
+          className={`flex items-center h-[26px] cursor-pointer select-none group/row relative transition-colors ${isActive ? "bg-blue-500/10 border-l-2 border-blue-400/70" : "hover:bg-white/4 border-l-2 border-transparent"}`}
+          style={{ paddingLeft: 6 + depth * 12 + 16 }}
+          onClick={() => openFile(entry, fullPath)}
+          onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, entry, fullPath, parentPath }); }}
+        >
+          <div className="mr-1.5 flex-shrink-0">{fileIcon(entry, true)}</div>
+          {isRenaming ? (
+            <input autoFocus type="text" value={renameValue}
+              onClick={e => e.stopPropagation()}
+              onChange={e => setRenameValue(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenameTarget(null); }}
+              onBlur={() => { if (renameValue.trim()) rename(); else setRenameTarget(null); }}
+              className="flex-1 bg-[#2a3142] border border-blue-500/50 text-white rounded px-1.5 py-0 text-[13px] outline-none min-w-0 mr-2"
+            />
+          ) : (
+            <>
+              <span className={`text-[13px] truncate flex-1 leading-none ${isActive ? "text-white" : "text-slate-300"}`}>{entry.name}</span>
+              {/* Hover actions */}
+              <div className="hidden group-hover/row:flex items-center gap-0.5 ml-auto pr-1.5 flex-shrink-0">
+                <button onClick={e => { e.stopPropagation(); downloadFile(entry.name, fullPath); }}
+                  className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-emerald-400 transition-colors" title="Download">
+                  <Download className="w-3 h-3" />
+                </button>
+                <button onClick={e => { e.stopPropagation(); setRenameTarget(fullPath); setRenameValue(entry.name); }}
+                  className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-amber-400 transition-colors" title="Rename">
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button onClick={e => { e.stopPropagation(); setDeleteTarget({ path: fullPath, name: entry.name }); }}
+                  className="p-0.5 rounded hover:bg-white/12 text-slate-500 hover:text-red-400 transition-colors" title="Delete">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      );
+    });
+  };
+
+  // ── Derived ───────────────────────────────────────────────────────────────
   const svifyUrl = `${window.location.origin}/svify/`;
   const adminUrl = `${window.location.origin}/admin/`;
   const previewUrl = previewApp === "svify" ? svifyUrl : adminUrl;
+  const rootProject = PROJECT_ROOTS.find(r => r.path === treeRoot);
+
+  // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <div className="h-full flex flex-col bg-[#0d1117] overflow-hidden">
@@ -536,18 +678,18 @@ export default function InterfacePage() {
         </div>
         <span className="text-sm font-semibold text-white mr-2">Svify IDE</span>
 
-        {/* Breadcrumb in header */}
-        <div className="flex items-center gap-0.5 text-xs text-slate-500 min-w-0 flex-1">
-          {listing?.breadcrumb?.map((bc, i) => (
-            <span key={bc.path} className="flex items-center gap-0.5">
-              {i > 0 && <ChevronRight className="w-3 h-3 text-slate-700 flex-shrink-0" />}
-              <button onClick={() => navigate(bc.path)}
-                className={`hover:text-white transition truncate ${i === (listing.breadcrumb.length - 1) ? "text-slate-300" : "text-slate-500"}`}>
-                {bc.name}
-              </button>
-            </span>
-          ))}
-          {editorEntry && <><span className="text-slate-700 mx-1">·</span><span className="text-slate-400 font-mono truncate">{editorEntry.name}</span>{editorDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 ml-1 flex-shrink-0" />}</>}
+        {/* Current file path */}
+        <div className="flex items-center gap-1 text-xs text-slate-500 min-w-0 flex-1">
+          {rootProject && (
+            <span className={`${rootProject.color} font-medium flex-shrink-0`}>{rootProject.label}</span>
+          )}
+          {editorEntry && (
+            <>
+              <ChevronRight className="w-3 h-3 text-slate-700 flex-shrink-0" />
+              <span className="text-slate-400 font-mono truncate">{editorPath.replace(treeRoot + "/", "")}</span>
+              {editorDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 ml-1 flex-shrink-0" />}
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -572,210 +714,136 @@ export default function InterfacePage() {
       {/* ── Body ── */}
       <div className="flex flex-1 overflow-hidden min-h-0">
 
-        {/* ── Left: File Library ── */}
-        <div className={`flex flex-col border-r border-white/6 bg-[#161b22] flex-shrink-0 transition-all ${sidebarOpen ? "w-72" : "w-10"}`}>
+        {/* ── Left: File Tree (Replit-style) ── */}
+        <div className={`flex flex-col border-r border-white/6 bg-[#0d1117] flex-shrink-0 transition-all duration-200 ${sidebarOpen ? "w-60" : "w-9"}`}>
 
-          {/* Sidebar header + toolbar */}
           {sidebarOpen ? (
             <>
-              <div className="flex items-center gap-1 px-2 py-1.5 border-b border-white/6 flex-shrink-0">
-                {/* Search */}
-                <div className={`flex items-center gap-1.5 flex-1 rounded-md border text-xs px-2 py-1 transition-all ${searchFocus ? "bg-white/8 border-white/15" : "bg-white/4 border-white/6"}`}>
-                  <Search className="w-3 h-3 text-slate-500 flex-shrink-0" />
-                  <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                    onFocus={() => setSearchFocus(true)} onBlur={() => setSearchFocus(false)}
-                    placeholder="Search files…" className="bg-transparent text-slate-300 placeholder-slate-600 outline-none w-full" />
-                  {searchQuery && <button onClick={() => setSearchQuery("")}><X className="w-3 h-3 text-slate-500 hover:text-white" /></button>}
+              {/* Sidebar header */}
+              <div className="flex items-center justify-between px-2 pt-2 pb-0.5 flex-shrink-0">
+                <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-widest">Files</span>
+                <div className="flex items-center gap-0.5">
+                  <button onClick={() => { setActiveDir(treeRoot); setNewFileName(""); setNewFileOpen(true); }}
+                    className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-slate-300 transition-colors" title="New file">
+                    <FilePlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button onClick={() => { setActiveDir(treeRoot); setMkdirName(""); setMkdirMode(true); }}
+                    className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-slate-300 transition-colors" title="New folder">
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  <button onClick={() => { setActiveDir(treeRoot); uploadInputRef.current?.click(); }} disabled={uploading}
+                    className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-slate-300 transition-colors disabled:opacity-40" title="Upload files">
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
+                  <button onClick={() => loadTreeDir(treeRoot)}
+                    className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-slate-300 transition-colors" title="Refresh">
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingPaths.has(treeRoot) ? "animate-spin" : ""}`} />
+                  </button>
+                  <button onClick={() => setSidebarOpen(false)}
+                    className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-slate-300 transition-colors" title="Collapse">
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button onClick={() => setSidebarOpen(false)} className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-white transition flex-shrink-0" title="Collapse">
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
               </div>
+              <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={e => handleUpload(e.target.files)} />
 
-              {/* Project quick-jump */}
-              <div className="flex items-center gap-0.5 px-2 py-1 border-b border-white/4 flex-shrink-0">
+              {/* Project quick-jump tabs */}
+              <div className="flex items-center px-2 pt-1.5 pb-1 gap-0.5 flex-shrink-0">
                 {PROJECT_ROOTS.map(r => {
-                  const isActive = r.path === "/" 
-                    ? !PROJECT_ROOTS.slice(0,-1).some(rr => fmPath.startsWith(rr.path))
-                    : fmPath.startsWith(r.path);
+                  const isActive = treeRoot === r.path;
                   return (
-                    <button key={r.path} onClick={() => {
-                      navigate(r.path);
-                      if (r.label === "Svify") { setPreviewApp("svify"); if (previewIframeRef.current) previewIframeRef.current.src = `${window.location.origin}/svify/`; }
-                      else if (r.label === "Admin") { setPreviewApp("admin"); if (previewIframeRef.current) previewIframeRef.current.src = `${window.location.origin}/admin/`; }
+                    <button key={r.path} onClick={async () => {
+                      await changeRoot(r.path);
+                      if (r.previewApp) {
+                        setPreviewApp(r.previewApp);
+                        if (previewIframeRef.current) {
+                          previewIframeRef.current.src = r.previewApp === "svify" ? svifyUrl : adminUrl;
+                        }
+                      }
                     }}
-                      className={`flex-1 text-center py-0.5 text-[10px] font-medium rounded transition hover:bg-white/8 ${isActive ? `${r.color} bg-white/6` : "text-slate-600 hover:text-slate-400"}`}>
+                      className={`flex-1 text-center text-[10px] font-medium py-0.5 rounded transition-colors ${isActive ? `${r.color} bg-white/8` : "text-slate-600 hover:text-slate-400 hover:bg-white/4"}`}>
                       {r.label}
                     </button>
                   );
                 })}
               </div>
 
-              {/* Action toolbar */}
-              <div className="flex items-center gap-0.5 px-2 py-1.5 border-b border-white/6 flex-shrink-0 flex-wrap">
-                <button onClick={() => { setNewFileOpen(true); setNewFileName("untitled.txt"); setNewFileContent(""); }}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-slate-400 hover:text-white hover:bg-white/6 transition" title="New file">
-                  <FilePlus className="w-3.5 h-3.5" /> File
-                </button>
-                <button onClick={() => { setMkdirMode(true); setMkdirName(""); }}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-slate-400 hover:text-white hover:bg-white/6 transition" title="New folder">
-                  <Plus className="w-3.5 h-3.5" /> Folder
-                </button>
-                <button onClick={() => uploadInputRef.current?.click()} disabled={uploading}
-                  className="flex items-center gap-1 px-1.5 py-1 rounded text-[11px] text-pink-400 hover:text-pink-300 hover:bg-pink-500/10 transition disabled:opacity-50">
-                  <Upload className="w-3.5 h-3.5" /> {uploading ? "…" : "Upload"}
-                </button>
-                <input ref={uploadInputRef} type="file" multiple className="hidden" onChange={e => handleUpload(e.target.files)} />
-                <div className="flex-1" />
-                {selectedNames.length > 0 && (
-                  <>
-                    <button onClick={() => { const n = selectedNames.length === 1 ? selectedNames[0].replace(/\.[^.]+$/, "") + ".zip" : "Archive.zip"; zipCompress(selectedNames, n); }}
-                      disabled={zipping} className="p-1 rounded text-slate-500 hover:text-amber-400 hover:bg-white/6 transition disabled:opacity-40" title="Compress to ZIP">
-                      <FileArchive className="w-3.5 h-3.5" />
-                    </button>
-                    <button onClick={() => { setMoveItemsState(selectedNames); setMoveDestination(fmPath); setMoveOpen(true); }}
-                      className="p-1 rounded text-slate-500 hover:text-blue-400 hover:bg-white/6 transition" title="Move">
-                      <FolderInput className="w-3.5 h-3.5" />
-                    </button>
-                    <button onClick={() => setDeleteBulkConfirm(true)}
-                      className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-white/6 transition" title={`Delete ${selectedNames.length} selected`}>
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-                <button onClick={() => loadDir(fmPath)} className="p-1 rounded text-slate-600 hover:text-white hover:bg-white/6 transition" title="Refresh">
-                  <RefreshCw className={`w-3.5 h-3.5 ${fmLoading ? "animate-spin" : ""}`} />
-                </button>
-              </div>
-
-              {/* Breadcrumb navigation */}
-              <div className="flex items-center gap-1 px-2 py-1 border-b border-white/4 flex-shrink-0">
-                <button onClick={goUp} disabled={fmPath === "/"} className="p-0.5 rounded text-slate-600 hover:text-white disabled:opacity-30 transition">
-                  <ArrowLeft className="w-3 h-3" />
-                </button>
-                <div className="flex items-center gap-0.5 flex-1 min-w-0 text-[10px]">
-                  {listing?.breadcrumb?.map((bc, i) => (
-                    <span key={bc.path} className="flex items-center gap-0.5">
-                      {i > 0 && <ChevronRight className="w-2.5 h-2.5 text-slate-700 flex-shrink-0" />}
-                      <button onClick={() => navigate(bc.path)}
-                        className={`hover:text-white transition truncate max-w-[60px] ${i === (listing.breadcrumb.length - 1) ? "text-white font-medium" : "text-slate-500"}`}>
-                        {bc.name}
-                      </button>
-                    </span>
-                  ))}
+              {/* Search */}
+              <div className="px-2 pb-1 flex-shrink-0">
+                <div className={`flex items-center gap-1.5 rounded border text-xs px-2 py-0.5 transition-all ${searchFocus ? "bg-white/6 border-white/12" : "bg-white/3 border-transparent"}`}>
+                  <Search className="w-3 h-3 text-slate-600 flex-shrink-0" />
+                  <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                    onFocus={() => setSearchFocus(true)} onBlur={() => setSearchFocus(false)}
+                    placeholder="Search…" className="bg-transparent text-slate-300 placeholder-slate-600 outline-none w-full text-[12px] py-0.5" />
+                  {searchQuery && <button onClick={() => setSearchQuery("")}><X className="w-3 h-3 text-slate-600 hover:text-white" /></button>}
                 </div>
               </div>
 
               {/* Flash message */}
               {fmMsg && (
-                <div className={`mx-2 mt-1 px-2 py-1.5 rounded-lg text-xs flex items-center gap-1.5 flex-shrink-0 ${fmMsg.type === "success" ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
+                <div className={`mx-2 mb-1 px-2 py-1 rounded text-[11px] flex items-center gap-1.5 flex-shrink-0 ${fmMsg.type === "success" ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
                   {fmMsg.type === "success" ? <Check className="w-3 h-3 flex-shrink-0" /> : <AlertTriangle className="w-3 h-3 flex-shrink-0" />}
                   <span className="truncate">{fmMsg.text}</span>
                 </div>
               )}
 
-              {/* New folder inline input */}
+              {/* New folder inline */}
               {mkdirMode && (
-                <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-white/5 bg-white/3 flex-shrink-0">
+                <div className="flex items-center gap-1.5 mx-2 mb-1 px-2 py-1 rounded bg-white/4 border border-white/8 flex-shrink-0">
                   <Folder className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                   <input autoFocus type="text" value={mkdirName} onChange={e => setMkdirName(e.target.value)}
                     onKeyDown={e => { if (e.key === "Enter") mkdir(); if (e.key === "Escape") setMkdirMode(false); }}
-                    placeholder="Folder name…" className="flex-1 bg-transparent text-white text-xs outline-none min-w-0" />
-                  <button onClick={mkdir} className="p-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /></button>
-                  <button onClick={() => setMkdirMode(false)} className="p-1 rounded bg-white/5 text-slate-400"><X className="w-3 h-3" /></button>
+                    placeholder="folder-name" className="flex-1 bg-transparent text-white text-[12px] outline-none min-w-0" />
+                  <button onClick={mkdir} className="p-0.5 rounded bg-emerald-600/80 text-white"><Check className="w-3 h-3" /></button>
+                  <button onClick={() => setMkdirMode(false)} className="p-0.5 rounded text-slate-500 hover:text-white"><X className="w-3 h-3" /></button>
                 </div>
               )}
 
-              {/* File list — drop zone */}
-              <div className="flex-1 overflow-y-auto" onDragOver={e => e.preventDefault()} onDrop={handleDrop}>
-                {fmLoading ? (
-                  <div className="flex items-center justify-center h-20 text-slate-600 text-xs gap-1.5">
+              {/* Upload status */}
+              {uploading && (
+                <div className="mx-2 mb-1 px-2 py-1 rounded bg-blue-500/10 text-blue-400 text-[11px] flex items-center gap-1.5 flex-shrink-0">
+                  <Loader2 className="w-3 h-3 animate-spin flex-shrink-0" />
+                  <span className="truncate">{uploadProgress || "Uploading…"}</span>
+                </div>
+              )}
+
+              {/* Tree */}
+              <div
+                className="flex-1 overflow-y-auto overflow-x-hidden"
+                onDragOver={e => e.preventDefault()}
+                onDrop={handleDrop}
+              >
+                {loadingPaths.has(treeRoot) && !dirCache.has(treeRoot) ? (
+                  <div className="flex items-center justify-center py-12 text-slate-600 text-xs gap-1.5">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
                   </div>
-                ) : filteredEntries.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-24 text-slate-600 text-xs gap-1.5">
-                    <FilePlus2 className="w-6 h-6 opacity-30" />
-                    <span>{searchQuery ? "No matches" : "Empty — drop files here"}</span>
-                  </div>
                 ) : (
-                  <table className="w-full text-xs">
-                    <thead className="sticky top-0 bg-[#161b22] z-10">
-                      <tr className="text-[10px] text-slate-600 border-b border-white/5">
-                        <th className="w-6 pl-2 pr-0.5 py-1.5">
-                          <button onClick={() => setSelected(selected.size === listing?.entries.length ? new Set() : new Set(allNames))}
-                            className="w-3.5 h-3.5 rounded border border-white/15 hover:border-pink-500/50 flex items-center justify-center transition mx-auto">
-                            {selected.size === listing?.entries.length && selected.size > 0 && <span className="w-2 h-2 rounded-full bg-pink-500 block" />}
-                          </button>
-                        </th>
-                        <th className="px-1.5 py-1.5 text-left font-medium">Name</th>
-                        <th className="px-1.5 py-1.5 text-right font-medium w-16">Size</th>
-                        <th className="px-1.5 py-1.5 w-16"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/3">
-                      {filteredEntries.map(entry => {
-                        const isSel = selected.has(entry.name);
-                        const isOpen = editorEntry?.name === entry.name && editorPath === entryFullPath(entry.name);
-                        return (
-                          <tr key={entry.name}
-                            className={`group cursor-pointer select-none transition ${isSel ? "bg-pink-500/8" : isOpen ? "bg-blue-500/5" : "hover:bg-white/3"}`}
-                            onContextMenu={e => { e.preventDefault(); e.stopPropagation(); setContextMenu({ x: e.clientX, y: e.clientY, entry }); }}>
-                            <td className="pl-2 pr-0.5 py-1.5 w-6" onClick={e => { e.stopPropagation(); toggleSelect(entry.name); }}>
-                              <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center transition mx-auto ${isSel ? "bg-pink-500 border-pink-500" : "border-white/10 group-hover:border-white/30"}`}>
-                                {isSel && <Check className="w-2.5 h-2.5 text-white" />}
-                              </div>
-                            </td>
-                            <td className="px-1.5 py-1.5" onClick={() => clickEntry(entry)}>
-                              <div className="flex items-center gap-1.5">
-                                {fileIcon(entry, true)}
-                                {renameTarget === entry.name ? (
-                                  <input autoFocus type="text" value={renameValue}
-                                    onClick={e => e.stopPropagation()}
-                                    onChange={e => setRenameValue(e.target.value)}
-                                    onKeyDown={e => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenameTarget(null); }}
-                                    onBlur={() => { if (renameValue.trim() && renameValue !== renameTarget) rename(); else setRenameTarget(null); }}
-                                    className="bg-white/10 border border-white/20 text-white rounded px-1.5 py-0.5 text-xs outline-none focus:border-pink-500/50 w-full" />
-                                ) : (
-                                  <span className={`truncate max-w-[110px] ${entry.type === "dir" ? "text-amber-100" : isOpen ? "text-blue-300" : "text-slate-200"}`}>
-                                    {entry.name}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="px-1.5 py-1.5 text-right text-slate-600 tabular-nums">
-                              {entry.type === "file" ? entry.sizeHuman : "—"}
-                            </td>
-                            <td className="px-1 py-1.5">
-                              <div className="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition">
-                                <button onClick={e => { e.stopPropagation(); setMoveItemsState([entry.name]); setMoveDestination(fmPath); setMoveOpen(true); }}
-                                  className="p-1 rounded text-slate-600 hover:text-blue-400 hover:bg-white/5 transition" title="Move"><FolderInput className="w-3 h-3" /></button>
-                                {entry.type === "file" && <button onClick={e => { e.stopPropagation(); downloadFile(entry.name); }}
-                                  className="p-1 rounded text-slate-600 hover:text-emerald-400 hover:bg-white/5 transition" title="Download"><Download className="w-3 h-3" /></button>}
-                                <button onClick={e => { e.stopPropagation(); setRenameTarget(entry.name); setRenameValue(entry.name); }}
-                                  className="p-1 rounded text-slate-600 hover:text-amber-400 hover:bg-white/5 transition" title="Rename"><Pencil className="w-3 h-3" /></button>
-                                <button onClick={e => { e.stopPropagation(); setDeleteTarget(entry.name); }}
-                                  className="p-1 rounded text-slate-600 hover:text-red-400 hover:bg-white/5 transition" title="Delete"><Trash2 className="w-3 h-3" /></button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <div className="py-0.5">
+                    {renderTree(treeRoot, 0)}
+                  </div>
                 )}
               </div>
 
               {/* Status bar */}
-              <div className="flex items-center justify-between px-2 py-1 border-t border-white/5 text-[10px] text-slate-600 flex-shrink-0">
-                <span>{filteredEntries.length} item{filteredEntries.length !== 1 ? "s" : ""}{searchQuery ? " found" : ""}</span>
-                {selectedNames.length > 0 && <span className="text-pink-400">{selectedNames.length} selected</span>}
-                <span className="font-mono truncate max-w-[80px]">{fmPath}</span>
+              <div className="flex items-center justify-between px-2 py-1 border-t border-white/4 text-[10px] text-slate-700 flex-shrink-0">
+                <span>{(dirCache.get(treeRoot) ?? []).length} items in root</span>
+                {editorEntry && <span className="text-slate-700 font-mono truncate max-w-[100px]">{editorEntry.ext}</span>}
               </div>
             </>
           ) : (
-            <div className="flex flex-col items-center py-2 gap-2">
-              <button onClick={() => setSidebarOpen(true)} className="p-1.5 rounded hover:bg-white/8 text-slate-600 hover:text-white transition">
-                <Folder className="w-4 h-4" />
+            /* Collapsed sidebar — icon-only column */
+            <div className="flex flex-col items-center py-2 gap-1.5">
+              <button onClick={() => setSidebarOpen(true)}
+                className="p-1.5 rounded hover:bg-white/8 text-slate-600 hover:text-white transition-colors" title="Expand sidebar">
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button onClick={() => { setActiveDir(treeRoot); setNewFileName(""); setNewFileOpen(true); }}
+                className="p-1.5 rounded hover:bg-white/8 text-slate-600 hover:text-white transition-colors" title="New file">
+                <FilePlus className="w-3.5 h-3.5" />
+              </button>
+              <button onClick={() => setSidebarOpen(true)}
+                className="p-1.5 rounded hover:bg-white/8 text-slate-600 hover:text-white transition-colors" title="Browse files">
+                <Folder className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
@@ -784,7 +852,7 @@ export default function InterfacePage() {
         {/* ── Center: Code Editor ── */}
         <div className="flex flex-col flex-1 overflow-hidden min-w-0">
           {/* Editor tab bar */}
-          <div className="flex items-center bg-[#1e242c] border-b border-white/6 flex-shrink-0 px-1 h-8">
+          <div className="flex items-center bg-[#161b22] border-b border-white/6 flex-shrink-0 px-1 h-8">
             {editorEntry ? (
               <div className="flex items-center gap-1.5 px-3 py-1 bg-[#0d1117] border-t border-t-pink-500/80 text-xs text-white h-full">
                 {fileIcon(editorEntry, true)}
@@ -830,7 +898,7 @@ export default function InterfacePage() {
                 </div>
                 <div className="text-center">
                   <p className="text-sm font-medium text-slate-500">No file open</p>
-                  <p className="text-xs text-slate-700 mt-1">Select a file from the File Library to start editing</p>
+                  <p className="text-xs text-slate-700 mt-1">Click a file in the tree to start editing</p>
                 </div>
               </div>
             )}
@@ -850,7 +918,6 @@ export default function InterfacePage() {
           <div className={`flex flex-col border-l border-white/6 bg-[#161b22] flex-shrink-0 ${previewDevice === "phone" ? "w-[300px]" : "w-[420px]"}`} style={{ minWidth: 280 }}>
             {/* App switcher + device controls */}
             <div className="flex items-center gap-1 px-2 py-1.5 border-b border-white/6 flex-shrink-0">
-              {/* App toggle pills */}
               <div className="flex items-center bg-white/4 rounded-lg p-0.5 gap-0.5 mr-1">
                 <button onClick={() => { setPreviewApp("svify"); if (previewIframeRef.current) previewIframeRef.current.src = svifyUrl; }}
                   className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-all ${previewApp === "svify" ? "bg-pink-500 text-white shadow" : "text-slate-500 hover:text-slate-300"}`}>
@@ -950,7 +1017,7 @@ export default function InterfacePage() {
             )}
           </div>
 
-          {/* Pending attachments preview */}
+          {/* Pending attachments */}
           {pendingAttachments.length > 0 && (
             <div className="flex items-center gap-2 px-3 py-1.5 border-t border-white/5 flex-shrink-0 flex-wrap">
               {pendingAttachments.map((a, i) => (
@@ -986,17 +1053,44 @@ export default function InterfacePage() {
 
       {/* ── Context Menu ── */}
       {contextMenu && (
-        <div className="fixed z-50 bg-[#1f1f1f] border border-white/10 rounded-lg shadow-2xl py-1 text-sm min-w-44"
+        <div className="fixed z-50 bg-[#1a1a1a] border border-white/10 rounded-xl shadow-2xl py-1 text-sm min-w-48 overflow-hidden"
           style={{ left: contextMenu.x, top: contextMenu.y }} onClick={e => e.stopPropagation()}>
-          {contextMenu.entry.type === "file" && <button onClick={() => { openFile(contextMenu.entry); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"><Code className="w-3.5 h-3.5 text-blue-400" />Open in Editor</button>}
-          {contextMenu.entry.ext.toLowerCase() === ".zip" && <button onClick={() => { unzip(contextMenu.entry); setContextMenu(null); }} disabled={!!unzipping} className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left disabled:opacity-50"><PackageOpen className="w-3.5 h-3.5 text-yellow-400" />{unzipping === contextMenu.entry.name ? "Extracting…" : "Extract Here"}</button>}
-          <div className="border-t border-white/5 my-1" />
-          <button onClick={() => { setMoveItemsState([contextMenu.entry.name]); setMoveDestination(fmPath); setMoveOpen(true); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"><FolderInput className="w-3.5 h-3.5 text-blue-400" />Move to…</button>
-          <button onClick={() => { zipCompress([contextMenu.entry.name], contextMenu.entry.name.replace(/\.[^.]+$/, "") + ".zip"); setContextMenu(null); }} disabled={zipping} className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left disabled:opacity-50"><FileArchive className="w-3.5 h-3.5 text-amber-400" />Compress to ZIP</button>
-          {contextMenu.entry.type === "file" && <button onClick={() => { downloadFile(contextMenu.entry.name); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"><Download className="w-3.5 h-3.5 text-emerald-400" />Download</button>}
-          <div className="border-t border-white/5 my-1" />
-          <button onClick={() => { setRenameTarget(contextMenu.entry.name); setRenameValue(contextMenu.entry.name); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-200 hover:bg-white/5 transition text-left"><Pencil className="w-3.5 h-3.5 text-amber-400" />Rename</button>
-          <button onClick={() => { setDeleteTarget(contextMenu.entry.name); setContextMenu(null); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-red-400 hover:bg-red-500/10 transition text-left"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+          {contextMenu.entry.type === "file" && (
+            <button onClick={() => { openFile(contextMenu.entry, contextMenu.fullPath); setContextMenu(null); }}
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-slate-200 hover:bg-white/6 transition text-left text-[13px]">
+              <Code className="w-3.5 h-3.5 text-blue-400" /> Open in Editor
+            </button>
+          )}
+          {contextMenu.entry.ext.toLowerCase() === ".zip" && (
+            <button onClick={() => { unzip(contextMenu.fullPath, contextMenu.entry.name); setContextMenu(null); }} disabled={!!unzipping}
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-slate-200 hover:bg-white/6 transition text-left text-[13px] disabled:opacity-50">
+              <PackageOpen className="w-3.5 h-3.5 text-yellow-400" /> {unzipping === contextMenu.fullPath ? "Extracting…" : "Extract Here"}
+            </button>
+          )}
+          <div className="border-t border-white/6 my-1" />
+          <button onClick={() => { setMoveItemsState([contextMenu.fullPath]); setMoveDestination(contextMenu.parentPath); setMoveOpen(true); setContextMenu(null); }}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-slate-200 hover:bg-white/6 transition text-left text-[13px]">
+            <FolderInput className="w-3.5 h-3.5 text-blue-400" /> Move to…
+          </button>
+          <button onClick={() => { zipCompress([contextMenu.fullPath], contextMenu.entry.name.replace(/\.[^.]+$/, "") + ".zip", contextMenu.parentPath); setContextMenu(null); }} disabled={zipping}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-slate-200 hover:bg-white/6 transition text-left text-[13px] disabled:opacity-50">
+            <FileArchive className="w-3.5 h-3.5 text-amber-400" /> Compress to ZIP
+          </button>
+          {contextMenu.entry.type === "file" && (
+            <button onClick={() => { downloadFile(contextMenu.entry.name, contextMenu.fullPath); setContextMenu(null); }}
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-slate-200 hover:bg-white/6 transition text-left text-[13px]">
+              <Download className="w-3.5 h-3.5 text-emerald-400" /> Download
+            </button>
+          )}
+          <div className="border-t border-white/6 my-1" />
+          <button onClick={() => { setRenameTarget(contextMenu.fullPath); setRenameValue(contextMenu.entry.name); setContextMenu(null); }}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-slate-200 hover:bg-white/6 transition text-left text-[13px]">
+            <Pencil className="w-3.5 h-3.5 text-amber-400" /> Rename
+          </button>
+          <button onClick={() => { setDeleteTarget({ path: contextMenu.fullPath, name: contextMenu.entry.name }); setContextMenu(null); }}
+            className="w-full flex items-center gap-2.5 px-3 py-1.5 text-red-400 hover:bg-red-500/10 transition text-left text-[13px]">
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
         </div>
       )}
 
@@ -1032,27 +1126,11 @@ export default function InterfacePage() {
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
           <div className="bg-[#151515] border border-white/10 rounded-2xl p-6 w-full max-w-sm mx-4 shadow-2xl">
-            <h3 className="text-sm font-semibold text-white mb-2">Delete "{deleteTarget}"?</h3>
+            <h3 className="text-sm font-semibold text-white mb-2">Delete "{deleteTarget.name}"?</h3>
             <p className="text-xs text-slate-500 mb-5">This action cannot be undone.</p>
             <div className="flex justify-end gap-2">
               <button onClick={() => setDeleteTarget(null)} className="px-4 py-1.5 rounded-lg bg-white/8 hover:bg-white/12 text-slate-300 text-sm transition">Cancel</button>
-              <button onClick={() => deleteEntry(deleteTarget)} className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm transition">Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Bulk Delete Confirm ── */}
-      {deleteBulkConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-[#151515] border border-white/10 rounded-2xl p-6 w-full max-w-sm mx-4 shadow-2xl">
-            <h3 className="text-sm font-semibold text-white mb-2">Delete {selectedNames.length} item(s)?</h3>
-            <p className="text-xs text-slate-500 mb-5">This action cannot be undone.</p>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteBulkConfirm(false)} className="px-4 py-1.5 rounded-lg bg-white/8 hover:bg-white/12 text-slate-300 text-sm transition">Cancel</button>
-              <button onClick={deleteSelected} disabled={deletingBulk} className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm transition disabled:opacity-50">
-                {deletingBulk ? "Deleting…" : "Delete All"}
-              </button>
+              <button onClick={() => deleteEntry(deleteTarget.path, deleteTarget.name)} className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm transition">Delete</button>
             </div>
           </div>
         </div>
@@ -1062,10 +1140,11 @@ export default function InterfacePage() {
       {newFileOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
           <div className="bg-[#151515] border border-white/10 rounded-2xl p-6 w-full max-w-sm mx-4 shadow-2xl">
-            <h3 className="text-sm font-semibold text-white mb-4">New File</h3>
+            <h3 className="text-sm font-semibold text-white mb-1">New File</h3>
+            <p className="text-xs text-slate-500 mb-4">in <span className="font-mono text-slate-400">{activeDir.replace(treeRoot, "") || "/"}</span></p>
             <input autoFocus type="text" value={newFileName} onChange={e => setNewFileName(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") createNewFile(); if (e.key === "Escape") setNewFileOpen(false); }}
-              className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 mb-4" placeholder="filename.tsx" />
+              className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 mb-4 font-mono" placeholder="filename.tsx" />
             <div className="flex justify-end gap-2">
               <button onClick={() => setNewFileOpen(false)} className="px-4 py-1.5 rounded-lg bg-white/8 hover:bg-white/12 text-slate-300 text-sm transition">Cancel</button>
               <button onClick={createNewFile} disabled={newFileSaving || !newFileName.trim()} className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm transition disabled:opacity-50">
@@ -1084,42 +1163,15 @@ export default function InterfacePage() {
             <p className="text-xs text-slate-500 mb-3">Destination path:</p>
             <input autoFocus type="text" value={moveDestination} onChange={e => setMoveDestination(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") confirmMove(); if (e.key === "Escape") setMoveOpen(false); }}
-              className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-pink-500/50 mb-4" placeholder="/path/to/folder" />
+              className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500/50 mb-4 font-mono" placeholder="/artifacts/svify/src/components" />
             <div className="flex justify-end gap-2">
               <button onClick={() => setMoveOpen(false)} className="px-4 py-1.5 rounded-lg bg-white/8 hover:bg-white/12 text-slate-300 text-sm transition">Cancel</button>
-              <button onClick={confirmMove} className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm transition">Move</button>
+              <button onClick={confirmMove} disabled={!moveDestination.trim()} className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm transition disabled:opacity-50">Move</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Editor Fullscreen ── */}
-      {editorFullscreen && editorEntry && (
-        <div className="fixed inset-0 z-50 bg-[#1e1e1e] flex flex-col">
-          <div className="flex items-center justify-between px-4 py-2 bg-[#323233] border-b border-[#444] flex-shrink-0">
-            <div className="flex items-center gap-2 text-xs text-slate-300">
-              {fileIcon(editorEntry, true)}
-              <span className="font-mono">{editorPath}</span>
-              {editorDirty && <span className="w-2 h-2 rounded-full bg-white/50" />}
-            </div>
-            <div className="flex items-center gap-2">
-              {isTextFile(editorEntry.ext) && <button onClick={saveEditor} disabled={editorSaving || !editorDirty} className="flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white text-xs transition disabled:opacity-40"><Save className="w-3 h-3" />{editorSaving ? "Saving…" : "Save"}</button>}
-              <button onClick={() => setEditorFullscreen(false)} className="p-1.5 rounded text-slate-400 hover:text-white hover:bg-white/10 transition"><Minimize2 className="w-3.5 h-3.5" /></button>
-            </div>
-          </div>
-          <div className="flex-1 min-h-0">
-            {isTextFile(editorEntry.ext) ? (
-              <Editor height="100%" theme="vs-dark" language={monacoLang(editorEntry.ext)} value={editorLive}
-                onChange={v => { setEditorLive(v ?? ""); setEditorDirty((v ?? "") !== editorContent); }}
-                options={{ fontSize: 14, fontFamily: "JetBrains Mono, Fira Code, monospace", minimap: { enabled: true }, lineNumbers: "on", wordWrap: "on", padding: { top: 12 }, smoothScrolling: true, cursorBlinking: "smooth" }} />
-            ) : isImageFile(editorEntry.ext) ? (
-              <div className="flex items-center justify-center h-full bg-[#0d1117]">
-                <img src={`/api/admin/files/download?path=${encodeURIComponent(editorPath)}&token=${getToken()}`} alt={editorEntry.name} className="max-w-full max-h-full object-contain rounded-lg" />
-              </div>
-            ) : null}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
