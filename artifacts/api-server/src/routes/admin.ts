@@ -729,9 +729,10 @@ router.post("/admin/files/write", requireAdmin, (req, res) => {
 
 router.post("/admin/ai/chat", requireAdmin, async (req, res) => {
   try {
-    const { messages, fileContext } = req.body as {
+    const { messages, fileContext, attachments } = req.body as {
       messages: { role: "user" | "assistant" | "system"; content: string }[];
       fileContext?: { path: string; content: string };
+      attachments?: { name: string; mimeType: string; data: string; isImage: boolean }[];
     };
 
     res.setHeader("Content-Type", "text/event-stream");
@@ -749,17 +750,40 @@ ${fileContext.content.slice(0, 8000)}
 \`\`\`
 
 When making code changes:
-1. Return the COMPLETE updated file content (not a diff) inside a code block like:
-\`\`\`tsx
-// updated file content here
-\`\`\`
+1. Return the COMPLETE updated file content (not a diff) inside a code block tagged with the language (e.g. \`\`\`tsx).
 2. Briefly explain what you changed and why.
-3. Be precise and make minimal changes to accomplish the task.`
-      : `You are Svify Agent — an AI assistant embedded inside the Svify admin panel. You help developers understand and modify the Svify music streaming app. You can read and write source files. Ask the user to select a file from the File Library if you need to make code changes.`;
+3. Make minimal, precise changes to accomplish the task.`
+      : `You are Svify Agent — an AI assistant embedded inside the Svify admin panel. You help developers understand, modify, and debug the Svify music streaming app. Ask the user to select a file from the File Library if you need to view or edit code. You can analyze images and files that are attached.`;
 
-    const chatMessages = [
-      { role: "system" as const, content: systemMsg },
-      ...messages,
+    // Build history messages with possible multimodal content for the last user message
+    const historyMessages: any[] = messages.slice(0, -1).map(m => ({ role: m.role, content: m.content }));
+    const lastMsg = messages[messages.length - 1];
+
+    // Build content array for last user message (may include images / file text)
+    const lastContent: any[] = [];
+    if (lastMsg?.content?.trim()) lastContent.push({ type: "text", text: lastMsg.content });
+
+    // Attach text files as inline text, images as image_url
+    if (attachments?.length) {
+      for (const att of attachments) {
+        if (att.isImage) {
+          lastContent.push({
+            type: "image_url",
+            image_url: { url: `data:${att.mimeType};base64,${att.data}` },
+          });
+        } else {
+          lastContent.push({
+            type: "text",
+            text: `\n\nAttached file "${att.name}":\n\`\`\`\n${att.data.slice(0, 6000)}\n\`\`\``,
+          });
+        }
+      }
+    }
+
+    const chatMessages: any[] = [
+      { role: "system", content: systemMsg },
+      ...historyMessages,
+      ...(lastMsg ? [{ role: lastMsg.role, content: lastContent.length === 1 && lastContent[0].type === "text" ? lastContent[0].text : lastContent }] : []),
     ];
 
     const stream = await openai.chat.completions.create({
@@ -769,16 +793,12 @@ When making code changes:
       stream: true,
     });
 
-    let fullResponse = "";
     for await (const chunk of stream) {
       const content = chunk.choices[0]?.delta?.content;
-      if (content) {
-        fullResponse += content;
-        res.write(`data: ${JSON.stringify({ content })}\n\n`);
-      }
+      if (content) res.write(`data: ${JSON.stringify({ content })}\n\n`);
     }
 
-    res.write(`data: ${JSON.stringify({ done: true, fullResponse })}\n\n`);
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
   } catch (err: any) {
     res.write(`data: ${JSON.stringify({ error: err.message ?? "AI error" })}\n\n`);
