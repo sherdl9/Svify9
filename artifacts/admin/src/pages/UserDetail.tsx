@@ -9,7 +9,7 @@ import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
   User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon,
   CheckCircle2, MailX, Eye, EyeOff, KeyRound,
-  Activity, Music2, Users2, ListMusic, History, ScrollText, Calendar, Shield, Pencil
+  Activity, Music2, Users2, ListMusic, History, ScrollText, Calendar, Shield
 } from "lucide-react";
 
 interface SessionData {
@@ -110,7 +110,6 @@ export default function UserDetail() {
   const [newPassword, setNewPassword] = useState("");
   const [showNewPass, setShowNewPass] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"edit" | "activities">("edit");
   const [activityData, setActivityData] = useState<any>(null);
   const [activityLoading, setActivityLoading] = useState(false);
 
@@ -162,24 +161,24 @@ export default function UserDetail() {
   useEffect(() => { if (id) load(); }, [id]);
 
   useEffect(() => {
-    if (activeTab === "activities" && id && !activityData) {
+    if (id && !activityData) {
       setActivityLoading(true);
       getUserActivity(id)
         .then(d => setActivityData(d))
         .catch(() => {})
         .finally(() => setActivityLoading(false));
     }
-  }, [activeTab, id]);
+  }, [id]);
 
   useEffect(() => {
-    if (activeTab === "activities" && id) {
+    if (id) {
       setChartLoading(true);
       getUserActivityChart(id, chartRange)
         .then(d => setChartData(d.data || []))
         .catch(() => setChartData([]))
         .finally(() => setChartLoading(false));
     }
-  }, [activeTab, chartRange, id]);
+  }, [chartRange, id]);
 
   const timeAgo = (date: string | number | null | undefined) => {
     if (!date) return "—";
@@ -389,31 +388,9 @@ export default function UserDetail() {
         </div>
       </div>
 
-      {/* Edit / Activities tabs */}
+      {/* Edit Account */}
       <div className="bg-[#111] border border-white/5 rounded-xl p-5 mb-4">
-        {/* Tab header */}
-        <div className="flex items-center gap-1 mb-5 border-b border-white/5 -mt-1 pb-0">
-          {([
-            { key: "edit", label: "Edit Account", icon: Pencil },
-            { key: "activities", label: "Activities", icon: Activity },
-          ] as const).map(({ key, label, icon: Icon }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveTab(key)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                activeTab === key
-                  ? "border-emerald-500 text-emerald-400"
-                  : "border-transparent text-slate-500 hover:text-slate-300"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {activeTab === "edit" && <>
+        <h2 className="text-sm font-semibold text-white mb-4">Edit Account</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="text-xs text-slate-400 mb-1.5 block">Display Name</label>
@@ -579,18 +556,19 @@ export default function UserDetail() {
         >
           {saving ? "Saving…" : "Save Changes"}
         </button>
-        </>}
+      </div>
 
-        {/* ── Activities Tab ─────────────────────────────────────── */}
-        {activeTab === "activities" && (
-          <div className="space-y-6">
-            {activityLoading && (
-              <div className="flex items-center justify-center py-12 text-slate-500 gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin" /> Loading activity…
-              </div>
-            )}
+      {/* Activities */}
+      <div className="bg-[#111] border border-white/5 rounded-xl p-5 mb-4">
+        <h2 className="text-sm font-semibold text-white mb-5">Activities</h2>
+        <div className="space-y-6">
+          {activityLoading && (
+            <div className="flex items-center justify-center py-12 text-slate-500 gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin" /> Loading activity…
+            </div>
+          )}
 
-            {!activityLoading && activityData && (<>
+          {!activityLoading && activityData && (<>
               {/* Stats row */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
@@ -767,11 +745,10 @@ export default function UserDetail() {
               </div>
             </>)}
 
-            {!activityLoading && !activityData && (
-              <p className="text-xs text-slate-600 py-6 text-center">Failed to load activity data</p>
-            )}
-          </div>
-        )}
+          {!activityLoading && !activityData && (
+            <p className="text-xs text-slate-600 py-6 text-center">Failed to load activity data</p>
+          )}
+        </div>
       </div>
 
       {/* Actions */}
