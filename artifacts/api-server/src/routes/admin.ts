@@ -176,6 +176,83 @@ router.get("/admin/users/:id/activity", requireAdmin, async (req, res) => {
   }
 });
 
+// GET /api/admin/users/:id/activity/chart?range=hours|days|months|years
+router.get("/admin/users/:id/activity/chart", requireAdmin, async (req, res) => {
+  try {
+    const userId = req.params.id as string;
+    const range = (req.query.range as string) || "days";
+
+    // All grouping uses SQLite's unixepoch (Drizzle stores timestamps as seconds)
+    const fmtMap: Record<string, string> = {
+      hours:  "%Y-%m-%d %H",
+      days:   "%Y-%m-%d",
+      months: "%Y-%m",
+      years:  "%Y",
+    };
+    const fmt = fmtMap[range] ?? "%Y-%m-%d";
+
+    // How far back to look
+    const nowSec = Math.floor(Date.now() / 1000);
+    const cutoffMap: Record<string, number> = {
+      hours:  nowSec - 24 * 3600,
+      days:   nowSec - 30 * 86400,
+      months: nowSec - 365 * 86400,
+      years:  0,
+    };
+    const cutoff = cutoffMap[range] ?? cutoffMap.days;
+
+    const rows = await db.all<{ bucket: string; plays: number }>(
+      sql`SELECT strftime(${fmt}, datetime(played_at, 'unixepoch')) AS bucket,
+               COUNT(*) AS plays
+          FROM recently_played
+          WHERE user_id = ${userId}
+            AND played_at >= ${cutoff}
+          GROUP BY bucket
+          ORDER BY bucket ASC`
+    );
+
+    // Fill in zero-buckets so chart is continuous
+    const filled: { label: string; plays: number }[] = [];
+    if (rows.length) {
+      const labels = generateLabels(range, cutoff, nowSec, fmt);
+      const map = new Map(rows.map(r => [r.bucket, r.plays]));
+      for (const lbl of labels) filled.push({ label: lbl, plays: map.get(lbl) ?? 0 });
+    }
+
+    res.json({ range, data: filled.length ? filled : rows.map(r => ({ label: r.bucket, plays: r.plays })) });
+  } catch (err) {
+    console.error("Chart endpoint error:", err);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+function generateLabels(range: string, cutoffSec: number, nowSec: number, fmt: string): string[] {
+  const labels: string[] = [];
+  if (range === "hours") {
+    for (let i = 0; i < 24; i++) {
+      const d = new Date((nowSec - (23 - i) * 3600) * 1000);
+      labels.push(`${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}`);
+    }
+  } else if (range === "days") {
+    for (let i = 0; i < 30; i++) {
+      const d = new Date((nowSec - (29 - i) * 86400) * 1000);
+      labels.push(`${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}`);
+    }
+  } else if (range === "months") {
+    for (let i = 0; i < 12; i++) {
+      const d = new Date((nowSec - (11 - i) * 30 * 86400) * 1000);
+      labels.push(`${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}`);
+    }
+  } else {
+    const startYear = new Date(cutoffSec * 1000).getUTCFullYear() || new Date(nowSec * 1000).getUTCFullYear() - 4;
+    const endYear = new Date(nowSec * 1000).getUTCFullYear();
+    for (let y = startYear; y <= endYear; y++) labels.push(String(y));
+  }
+  return labels;
+}
+
+function p(n: number) { return String(n).padStart(2, "0"); }
+
 // PATCH /api/admin/users/:id
 router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
   try {

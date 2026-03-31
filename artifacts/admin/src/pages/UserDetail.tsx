@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useAdminStore } from "@/store/useAdminStore";
-import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser, getUserActivity } from "@/lib/api";
+import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser, getUserActivity, getUserActivityChart } from "@/lib/api";
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line, LineChart
+} from "recharts";
 import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
   User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon,
@@ -110,6 +113,11 @@ export default function UserDetail() {
   const [activeTab, setActiveTab] = useState<"edit" | "activities">("edit");
   const [activityData, setActivityData] = useState<any>(null);
   const [activityLoading, setActivityLoading] = useState(false);
+
+  type ChartRange = "hours" | "days" | "months" | "years";
+  const [chartRange, setChartRange] = useState<ChartRange>("days");
+  const [chartData, setChartData] = useState<{ label: string; plays: number }[]>([]);
+  const [chartLoading, setChartLoading] = useState(false);
   const [suspensionReason, setSuspensionReason] = useState("");
   const [suspendedUntil, setSuspendedUntil] = useState("");
   const [warnReason, setWarnReason] = useState("");
@@ -162,6 +170,16 @@ export default function UserDetail() {
         .finally(() => setActivityLoading(false));
     }
   }, [activeTab, id]);
+
+  useEffect(() => {
+    if (activeTab === "activities" && id) {
+      setChartLoading(true);
+      getUserActivityChart(id, chartRange)
+        .then(d => setChartData(d.data || []))
+        .catch(() => setChartData([]))
+        .finally(() => setChartLoading(false));
+    }
+  }, [activeTab, chartRange, id]);
 
   const timeAgo = (date: string | number | null | undefined) => {
     if (!date) return "—";
@@ -595,6 +613,83 @@ export default function UserDetail() {
               <div className="flex flex-wrap gap-4 text-xs text-slate-500">
                 <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Member since {activityData.stats.memberSince ? new Date(activityData.stats.memberSince).toLocaleDateString() : "—"}</span>
                 <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Last seen {timeAgo(activityData.stats.lastSeen)}</span>
+              </div>
+
+              {/* Listening Activity Chart */}
+              <div className="bg-white/[0.02] border border-white/5 rounded-xl p-4">
+                <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                  <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5" /> Listening Activity
+                  </h3>
+                  <div className="flex items-center gap-1 bg-white/5 rounded-lg p-0.5">
+                    {(["hours", "days", "months", "years"] as const).map(r => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => setChartRange(r)}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                          chartRange === r
+                            ? "bg-emerald-600 text-white"
+                            : "text-slate-500 hover:text-slate-300"
+                        }`}
+                      >
+                        {r.charAt(0).toUpperCase() + r.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {chartLoading ? (
+                  <div className="flex items-center justify-center h-36 text-slate-600 gap-2 text-xs">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Loading chart…
+                  </div>
+                ) : chartData.length === 0 ? (
+                  <div className="flex items-center justify-center h-36 text-slate-600 text-xs">
+                    No listening data for this period
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={180}>
+                    <BarChart data={chartData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" vertical={false} />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fill: "#64748b", fontSize: 10 }}
+                        axisLine={false}
+                        tickLine={false}
+                        interval="preserveStartEnd"
+                        tickFormatter={(v: string) => {
+                          if (chartRange === "hours") return v.split(" ")[1] + ":00";
+                          if (chartRange === "days") return v.slice(5);
+                          if (chartRange === "months") return v;
+                          return v;
+                        }}
+                      />
+                      <YAxis
+                        tick={{ fill: "#64748b", fontSize: 10 }}
+                        axisLine={false}
+                        tickLine={false}
+                        allowDecimals={false}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: "#1a1a1a", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 8, fontSize: 12 }}
+                        labelStyle={{ color: "#94a3b8", marginBottom: 4 }}
+                        itemStyle={{ color: "#34d399" }}
+                        cursor={{ fill: "rgba(255,255,255,0.03)" }}
+                        formatter={(v: number) => [v, "Songs played"]}
+                        labelFormatter={(lbl: string) => {
+                          if (chartRange === "hours") return `${lbl.split(" ")[1]}:00`;
+                          if (chartRange === "days") return new Date(lbl).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+                          if (chartRange === "months") {
+                            const [y, m] = lbl.split("-");
+                            return new Date(Number(y), Number(m) - 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+                          }
+                          return lbl;
+                        }}
+                      />
+                      <Bar dataKey="plays" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={40} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                )}
               </div>
 
               {/* Recently Played */}

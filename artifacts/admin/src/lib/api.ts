@@ -128,6 +128,12 @@ export async function getUserActivity(id: string) {
   return res.json();
 }
 
+export async function getUserActivityChart(id: string, range: string) {
+  const res = await apiFetch(`/admin/users/${id}/activity/chart?range=${range}`);
+  if (!res.ok) throw new Error("Failed to fetch chart data");
+  return res.json();
+}
+
 export async function updateUser(id: string, updates: Record<string, any>) {
   const res = await apiFetch(`/admin/users/${id}`, {
     method: "PATCH",
