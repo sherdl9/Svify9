@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
+import { useAdminStore } from "@/store/useAdminStore";
 import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser } from "@/lib/api";
 import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
@@ -86,6 +87,8 @@ async function lookupLocation(ip: string): Promise<string> {
 export default function UserDetail() {
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
+  const { admin: currentAdmin } = useAdminStore();
+  const isMaster = currentAdmin?.role === "master";
   const [user, setUser] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -407,33 +410,37 @@ export default function UserDetail() {
             </div>
           </div>
 
-          {/* New password */}
-          <div className="md:col-span-2">
-            <label className="text-xs text-slate-400 mb-1.5 flex items-center gap-1.5">
-              <KeyRound className="w-3 h-3" /> New Password
-              <span className="text-slate-600 font-normal">(leave blank to keep current)</span>
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type={showNewPass ? "text" : "password"}
-                value={newPassword}
-                onChange={e => setNewPassword(e.target.value)}
-                placeholder="Enter new password…"
-                autoComplete="new-password"
-                className="flex-1 bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-              />
-              <button
-                type="button"
-                onClick={() => setShowNewPass(v => !v)}
-                className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white transition"
-              >
-                {showNewPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
+          {/* New password — master role only */}
+          {isMaster && (
+            <div className="md:col-span-2">
+              <label className="text-xs text-slate-400 mb-1.5 flex items-center gap-1.5">
+                <KeyRound className="w-3 h-3" /> Password
+                <span className="text-slate-600 font-normal">(leave blank to keep current)</span>
+              </label>
+              <div className="relative">
+                <input
+                  type={showNewPass ? "text" : "password"}
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  placeholder="Enter new password…"
+                  autoComplete="new-password"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 pr-10 text-sm outline-none focus:border-pink-500/50 transition"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPass(v => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 transition"
+                  tabIndex={-1}
+                  aria-label={showNewPass ? "Hide password" : "Show password"}
+                >
+                  {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {newPassword.length > 0 && newPassword.length < 6 && (
+                <p className="text-xs text-red-400 mt-1">Must be at least 6 characters</p>
+              )}
             </div>
-            {newPassword.length > 0 && newPassword.length < 6 && (
-              <p className="text-xs text-red-400 mt-1">Must be at least 6 characters</p>
-            )}
-          </div>
+          )}
 
           {status === "suspended" && <>
             <div>
