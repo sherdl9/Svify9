@@ -414,7 +414,7 @@ export default function UserDetail() {
           {isMaster && (
             <div className="md:col-span-2">
               <label className="text-xs text-slate-400 mb-1.5 flex items-center gap-1.5">
-                <KeyRound className="w-3 h-3" /> Password
+                <KeyRound className="w-3 h-3" /> New Password
                 <span className="text-slate-600 font-normal">(leave blank to keep current)</span>
               </label>
               <div className="relative">
