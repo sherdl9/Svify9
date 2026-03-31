@@ -226,7 +226,7 @@ const PROJECT_ROOTS = [
   { label: "API",   path: "/artifacts/api-server/src", color: "text-emerald-400", previewApp: null },
   { label: "Root",  path: "/", color: "text-slate-400", previewApp: null },
 ];
-const DEFAULT_PATH = "/artifacts/svify";
+const DEFAULT_PATH = "/";
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
