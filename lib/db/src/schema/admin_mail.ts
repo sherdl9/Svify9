@@ -27,3 +27,13 @@ export const adminMailTable = sqliteTable("admin_mail", {
   recipientCount: integer("recipient_count").default(0),
   createdAt: integer("created_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
 });
+
+export const emailTemplatesTable = sqliteTable("email_templates", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull().unique(),
+  mailboxId: text("mailbox_id"),
+  subject: text("subject").notNull().default(""),
+  bodyText: text("body_text").notNull().default(""),
+  isEnabled: integer("is_enabled", { mode: "boolean" }).notNull().default(false),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
+});

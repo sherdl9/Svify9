@@ -7,7 +7,7 @@ import {
   HardDrive, KeyRound, Check, MailOpen, CircleOff, AlertTriangle
 } from "lucide-react";
 
-const API = "/api/admin/mail";
+const API = "/admin/mail";
 
 interface Mailbox {
   id: string; name: string; address: string; description?: string;
@@ -28,8 +28,13 @@ interface UserOption {
   id: string; displayName: string; username: string; email: string; isPremium: boolean;
 }
 
+interface EmailTemplate {
+  id: string | null; type: string; mailboxId: string | null;
+  subject: string; bodyText: string; isEnabled: boolean; updatedAt: string | null;
+}
+
 type Folder = "inbox" | "sent" | "drafts" | "spam" | "trash";
-type View = "list" | "compose" | "message" | "mailboxes";
+type View = "list" | "compose" | "message" | "mailboxes" | "automated";
 
 const FOLDERS: { id: Folder; label: string; icon: any }[] = [
   { id: "inbox", label: "Inbox", icon: Inbox },
@@ -151,6 +156,11 @@ export default function EmailPage() {
   // Delete confirm
   const [deleteMailboxId, setDeleteMailboxId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Automated email templates
+  const [templates, setTemplates] = useState<EmailTemplate[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState<string | null>(null);
 
   const selectedMailbox = mailboxes.find(m => m.id === selectedMailboxId) ?? null;
 
@@ -313,6 +323,26 @@ export default function EmailPage() {
     finally { setDeleting(false); }
   };
 
+  const loadTemplates = useCallback(async () => {
+    setLoadingTemplates(true);
+    try { setTemplates(await apiJSON(`${API}/templates`)); }
+    catch (e: any) { flash(e.message, "error"); }
+    finally { setLoadingTemplates(false); }
+  }, []);
+
+  const saveTemplate = async (tmpl: EmailTemplate) => {
+    setSavingTemplate(tmpl.type);
+    try {
+      const updated: EmailTemplate = await apiJSON(`${API}/templates/${tmpl.type}`, {
+        method: "PUT",
+        body: JSON.stringify({ mailboxId: tmpl.mailboxId, subject: tmpl.subject, bodyText: tmpl.bodyText, isEnabled: tmpl.isEnabled }),
+      });
+      setTemplates(prev => prev.map(t => t.type === updated.type ? updated : t));
+      flash(`${tmpl.type === "welcome" ? "Welcome" : "Password reset"} email saved`);
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setSavingTemplate(null); }
+  };
+
   const openCompose = async () => {
     setView("compose");
     if (!userOptions.length) { try { setUserOptions(await apiJSON(`${API}/users`)); } catch {} }
@@ -336,6 +366,14 @@ export default function EmailPage() {
             }`}
           >
             <Settings2 className="w-3.5 h-3.5" /> Manage Mailboxes
+          </button>
+          <button
+            onClick={() => { setView("automated"); if (!templates.length) loadTemplates(); }}
+            className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-medium transition border ${
+              view === "automated" ? "bg-white/8 border-white/10 text-white" : "bg-white/3 border-white/5 text-slate-500 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Automated Emails
           </button>
         </div>
 
@@ -530,6 +568,129 @@ export default function EmailPage() {
           </div>
         )}
 
+        {/* === AUTOMATED EMAILS === */}
+        {view === "automated" && (
+          <div className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex items-center gap-2 px-6 py-4 border-b border-white/5 flex-shrink-0">
+              <Sparkles className="w-4 h-4 text-pink-400" />
+              <h2 className="text-sm font-semibold text-white">Automated Emails</h2>
+              <span className="text-xs text-slate-500 bg-white/5 px-2 py-0.5 rounded-full ml-1">system-triggered</span>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              <p className="text-xs text-slate-500">These emails are sent automatically by the system. Configure which mailbox they come from, customize the subject and body, then enable them.</p>
+              {loadingTemplates ? (
+                <div className="flex justify-center pt-12"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>
+              ) : (
+                [
+                  { type: "welcome", title: "Welcome Email", desc: "Sent to new users immediately after they sign up.", vars: ["{{displayName}}", "{{email}}"], icon: MailPlus },
+                  { type: "password_reset", title: "Password Reset Email", desc: "Sent when a user requests a password reset link.", vars: ["{{displayName}}", "{{email}}", "{{resetLink}}", "{{resetToken}}"], icon: KeyRound },
+                ].map(({ type, title, desc, vars, icon: Icon }) => {
+                  const tmpl = templates.find(t => t.type === type) ?? { id: null, type, mailboxId: null, subject: "", bodyText: "", isEnabled: false, updatedAt: null };
+                  const isSaving = savingTemplate === type;
+                  return (
+                    <div key={type} className="bg-[#111] border border-white/5 rounded-xl overflow-hidden">
+                      {/* Card header */}
+                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/5">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-lg bg-pink-900/30 flex items-center justify-center">
+                            <Icon className="w-3.5 h-3.5 text-pink-400" />
+                          </div>
+                          <div>
+                            <p className="text-sm font-semibold text-white">{title}</p>
+                            <p className="text-[11px] text-slate-500">{desc}</p>
+                          </div>
+                        </div>
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <span className="text-xs text-slate-500">{tmpl.isEnabled ? "Enabled" : "Disabled"}</span>
+                          <div
+                            onClick={() => setTemplates(prev => prev.map(t => t.type === type ? { ...t, isEnabled: !t.isEnabled } : t).concat(prev.find(t => t.type === type) ? [] : [{ ...tmpl, isEnabled: !tmpl.isEnabled }]))}
+                            className={`relative w-9 h-5 rounded-full transition cursor-pointer ${tmpl.isEnabled ? "bg-emerald-500" : "bg-white/15"}`}
+                          >
+                            <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${tmpl.isEnabled ? "translate-x-4" : ""}`} />
+                          </div>
+                        </label>
+                      </div>
+                      <div className="p-5 space-y-4">
+                        {/* Mailbox selector */}
+                        <div>
+                          <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5">
+                            <Mail className="w-3 h-3" /> Send From Mailbox
+                          </label>
+                          {mailboxes.length === 0 ? (
+                            <p className="text-xs text-slate-600 py-2">No mailboxes available — <button onClick={() => setShowCreate(true)} className="text-pink-500 hover:text-pink-400">create one first</button></p>
+                          ) : (
+                            <select
+                              value={tmpl.mailboxId ?? ""}
+                              onChange={e => setTemplates(prev => {
+                                const has = prev.find(t => t.type === type);
+                                if (has) return prev.map(t => t.type === type ? { ...t, mailboxId: e.target.value || null } : t);
+                                return [...prev, { ...tmpl, mailboxId: e.target.value || null }];
+                              })}
+                              className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
+                            >
+                              <option value="">— Select a mailbox —</option>
+                              {mailboxes.map(mb => <option key={mb.id} value={mb.id}>{mb.name} &lt;{mb.address}&gt;</option>)}
+                            </select>
+                          )}
+                        </div>
+                        {/* Subject */}
+                        <div>
+                          <label className="text-xs text-slate-400 mb-1.5 block">Subject</label>
+                          <input
+                            type="text"
+                            value={tmpl.subject}
+                            onChange={e => setTemplates(prev => {
+                              const has = prev.find(t => t.type === type);
+                              if (has) return prev.map(t => t.type === type ? { ...t, subject: e.target.value } : t);
+                              return [...prev, { ...tmpl, subject: e.target.value }];
+                            })}
+                            placeholder="Email subject…"
+                            className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
+                          />
+                        </div>
+                        {/* Body */}
+                        <div>
+                          <label className="text-xs text-slate-400 mb-1.5 block">Body</label>
+                          <textarea
+                            value={tmpl.bodyText}
+                            onChange={e => setTemplates(prev => {
+                              const has = prev.find(t => t.type === type);
+                              if (has) return prev.map(t => t.type === type ? { ...t, bodyText: e.target.value } : t);
+                              return [...prev, { ...tmpl, bodyText: e.target.value }];
+                            })}
+                            rows={8}
+                            className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none font-mono leading-relaxed"
+                          />
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {vars.map(v => (
+                              <span key={v} className="text-[10px] font-mono bg-white/5 border border-white/8 text-slate-400 px-1.5 py-0.5 rounded">{v}</span>
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-slate-600 mt-1">Use the tags above as placeholders — they are replaced automatically when the email is sent.</p>
+                        </div>
+                        {/* Save */}
+                        <div className="flex items-center justify-between pt-1">
+                          {tmpl.updatedAt && <p className="text-[10px] text-slate-700">Last saved {timeAgo(tmpl.updatedAt)}</p>}
+                          <div className="ml-auto">
+                            <button
+                              onClick={() => saveTemplate(tmpl)}
+                              disabled={isSaving || !tmpl.subject.trim()}
+                              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-medium transition disabled:opacity-50"
+                            >
+                              {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                              {isSaving ? "Saving…" : "Save Template"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
         {/* === COMPOSE === */}
         {view === "compose" && (
           <div className="flex-1 flex flex-col overflow-hidden">
@@ -701,7 +862,7 @@ export default function EmailPage() {
                   className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-1.5 block">Email Username</label>
+                <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
                 <div className={`flex items-center bg-white/5 border rounded-lg overflow-hidden focus-within:border-pink-500/50 ${cLocalError ? "border-red-500/50" : "border-white/10"}`}>
                   <input
                     type="text"
@@ -765,7 +926,7 @@ export default function EmailPage() {
                   className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-1.5 block">Email Username</label>
+                <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
                 <div className={`flex items-center bg-white/5 border rounded-lg overflow-hidden focus-within:border-pink-500/50 ${eLocalError ? "border-red-500/50" : "border-white/10"}`}>
                   <input
                     type="text"

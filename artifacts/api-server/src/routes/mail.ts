@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
-import { db, adminMailboxesTable, adminMailTable, usersTable } from "@workspace/db";
+import { db, adminMailboxesTable, adminMailTable, usersTable, emailTemplatesTable } from "@workspace/db";
 import { eq, desc, and, count, sum, sql } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
 
@@ -205,6 +205,70 @@ router.get("/admin/mail/users", requireAdmin, async (req, res) => {
       username: usersTable.username, email: usersTable.email, isPremium: usersTable.isPremium,
     }).from(usersTable).orderBy(usersTable.displayName);
     res.json(users);
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
+// ── Email Templates ─────────────────────────────────────────────────────────
+
+const TEMPLATE_DEFAULTS: Record<string, { subject: string; bodyText: string }> = {
+  welcome: {
+    subject: "Welcome to Svify, {{displayName}}!",
+    bodyText: `Hi {{displayName}},
+
+Welcome to Svify! Your account is ready to use.
+
+You signed up with: {{email}}
+
+Dive in and start discovering music you'll love.
+
+— The Svify Team`,
+  },
+  password_reset: {
+    subject: "Reset your Svify password",
+    bodyText: `Hi {{displayName}},
+
+We received a request to reset the password for your account ({{email}}).
+
+Click the link below to reset your password (valid for 1 hour):
+{{resetLink}}
+
+If you didn't request this, you can safely ignore this email.
+
+— The Svify Team`,
+  },
+};
+
+// GET /api/admin/mail/templates
+router.get("/admin/mail/templates", requireAdmin, async (req, res) => {
+  try {
+    const rows = await db.select().from(emailTemplatesTable);
+    const types = ["welcome", "password_reset"];
+    const result = types.map(type => {
+      const row = rows.find(r => r.type === type);
+      const defaults = TEMPLATE_DEFAULTS[type];
+      return row ?? {
+        id: null, type, mailboxId: null, isEnabled: false,
+        subject: defaults.subject, bodyText: defaults.bodyText, updatedAt: null,
+      };
+    });
+    res.json(result);
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
+// PUT /api/admin/mail/templates/:type
+router.put("/admin/mail/templates/:type", requireAdmin, async (req, res) => {
+  try {
+    const { type } = req.params;
+    if (!["welcome", "password_reset"].includes(type)) return res.status(400).json({ error: "Invalid template type" });
+    const { mailboxId, subject, bodyText, isEnabled } = req.body;
+    const existing = await db.select({ id: emailTemplatesTable.id }).from(emailTemplatesTable).where(eq(emailTemplatesTable.type, type)).limit(1);
+    if (existing.length) {
+      await db.update(emailTemplatesTable).set({ mailboxId: mailboxId || null, subject, bodyText, isEnabled: !!isEnabled, updatedAt: new Date() }).where(eq(emailTemplatesTable.type, type));
+    } else {
+      await db.insert(emailTemplatesTable).values({ id: uuid(), type, mailboxId: mailboxId || null, subject, bodyText, isEnabled: !!isEnabled });
+    }
+    const [row] = await db.select().from(emailTemplatesTable).where(eq(emailTemplatesTable.type, type)).limit(1);
+    res.json(row);
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 

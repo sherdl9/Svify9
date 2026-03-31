@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import { db, usersTable, sessionsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { requireAuth } from "../middleware/requireAuth";
+import { sendAutomatedEmail } from "../lib/mailService";
 
 const router: IRouter = Router();
 
@@ -90,6 +91,12 @@ router.post("/auth/register", async (req, res) => {
 
     // Update lastIp
     await db.update(usersTable).set({ lastIp: ip }).where(eq(usersTable.id, userId));
+
+    // Fire welcome email (non-blocking)
+    sendAutomatedEmail("welcome", emailLower, {
+      displayName: displayName.trim(),
+      email: emailLower,
+    });
 
     res.json({
       token,
@@ -272,7 +279,7 @@ router.post("/auth/forgot-password", async (req, res) => {
 
     const emailLower = email.trim().toLowerCase();
     const [user] = await db
-      .select({ id: usersTable.id })
+      .select({ id: usersTable.id, displayName: usersTable.displayName })
       .from(usersTable)
       .where(eq(usersTable.email, emailLower))
       .limit(1);
@@ -290,9 +297,16 @@ router.post("/auth/forgot-password", async (req, res) => {
       .set({ resetToken, resetTokenExpiresAt })
       .where(eq(usersTable.id, user.id));
 
-    // In production you'd send an email here.
-    // The admin panel exposes reset tokens so you can copy the link manually.
     req.log.info({ resetToken, userId: user.id }, "Password reset token generated");
+
+    // Fire password reset email (non-blocking)
+    const domain = process.env.REPLIT_DEV_DOMAIN || process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() || "localhost";
+    sendAutomatedEmail("password_reset", emailLower, {
+      displayName: user.displayName || "",
+      email: emailLower,
+      resetToken,
+      resetLink: `https://${domain}/reset-password?token=${resetToken}`,
+    });
 
     res.json({ ok: true });
   } catch (err) {
