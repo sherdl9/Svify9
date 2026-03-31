@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, usersTable, friendshipsTable, playlistsTable, sessionsTable } from "@workspace/db";
-import { eq, or, ilike, and, ne, gt } from "drizzle-orm";
+import { eq, or, like, and, ne, gt } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 const RESERVED_WORDS = new Set([
@@ -143,8 +143,8 @@ router.get("/users/search", async (req, res) => {
       .where(
         and(
           or(
-            ilike(usersTable.username, `%${q}%`),
-            ilike(usersTable.displayName, `%${q}%`),
+            like(usersTable.username, `%${q}%`),
+            like(usersTable.displayName, `%${q}%`),
           ),
           myId ? ne(usersTable.id, myId) : sql`true`,
         )
