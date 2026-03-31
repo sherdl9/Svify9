@@ -14,7 +14,7 @@ export default function DatabasePage() {
   const handleExport = async () => {
     try {
       const res = await fetch("/api/admin/db/export", {
-        headers: { "x-admin-secret": getSecret() },
+        headers: { "x-admin-secret": await getSecret() },
       });
       if (!res.ok) throw new Error("Export failed");
       const blob = await res.blob();
@@ -51,7 +51,7 @@ export default function DatabasePage() {
         method: "POST",
         headers: {
           "Content-Type": "text/plain",
-          "x-admin-secret": getSecret(),
+          "x-admin-secret": await getSecret(),
         },
         body: text,
       });

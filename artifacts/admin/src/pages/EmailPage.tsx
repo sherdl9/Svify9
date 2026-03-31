@@ -546,7 +546,7 @@ export default function EmailPage() {
                           {mb.description && <p className="text-[11px] text-slate-600 mt-0.5 truncate">{mb.description}</p>}
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
-                          {mb.hasPassword && <KeyRound className="w-3 h-3 text-slate-600" title="Password protected" />}
+                          {mb.hasPassword && <span title="Password protected"><KeyRound className="w-3 h-3 text-slate-600" /></span>}
                         </div>
                       </div>
 

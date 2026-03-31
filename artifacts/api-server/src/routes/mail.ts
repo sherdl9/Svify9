@@ -1,28 +1,24 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
 import { db, adminMailboxesTable, adminMailTable, usersTable, emailTemplatesTable } from "@workspace/db";
-import { eq, desc, and, count, sum, sql } from "drizzle-orm";
+import { eq, desc, and, count } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
 
 const router: IRouter = Router();
 
 const EMAIL_RE = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
-const LOCAL_RE = /^[a-zA-Z0-9._%+\-]+$/;
 
 function uuid() { return crypto.randomUUID(); }
 
 function detectDomain(req: any): string {
-  // 1. Replit-provided canonical domain (most reliable)
   if (process.env.REPLIT_DEV_DOMAIN) return process.env.REPLIT_DEV_DOMAIN;
-  // 2. REPLIT_DOMAINS (comma-separated, take first)
   if (process.env.REPLIT_DOMAINS) return process.env.REPLIT_DOMAINS.split(",")[0].trim();
-  // 3. Request Host header (strip port)
   const host = (req.headers["x-forwarded-host"] || req.headers.host || "") as string;
   return host.replace(/:\d+$/, "") || "localhost";
 }
 
 // GET /api/admin/mail/domain
-router.get("/admin/mail/domain", requireAdmin, (req, res) => {
+router.get("/admin/mail/domain", requireAdmin, (req, res): void => {
   res.json({ domain: detectDomain(req) });
 });
 
@@ -37,7 +33,7 @@ async function mailboxWithStats(mb: any) {
 }
 
 // GET /api/admin/mail/mailboxes
-router.get("/admin/mail/mailboxes", requireAdmin, async (req, res) => {
+router.get("/admin/mail/mailboxes", requireAdmin, async (req, res): Promise<void> => {
   try {
     const mailboxes = await db.select().from(adminMailboxesTable).orderBy(adminMailboxesTable.createdAt);
     const result = await Promise.all(mailboxes.map(mailboxWithStats));
@@ -46,13 +42,13 @@ router.get("/admin/mail/mailboxes", requireAdmin, async (req, res) => {
 });
 
 // POST /api/admin/mail/mailboxes
-router.post("/admin/mail/mailboxes", requireAdmin, async (req, res) => {
+router.post("/admin/mail/mailboxes", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { name, address, description, password, storageLimitMb = 500 } = req.body;
-    if (!name?.trim() || !address?.trim()) return res.status(400).json({ error: "Name and address are required" });
-    if (!EMAIL_RE.test(address)) return res.status(400).json({ error: "Invalid email address format" });
+    if (!name?.trim() || !address?.trim()) { res.status(400).json({ error: "Name and address are required" }); return; }
+    if (!EMAIL_RE.test(address)) { res.status(400).json({ error: "Invalid email address format" }); return; }
     const existing = await db.select({ id: adminMailboxesTable.id }).from(adminMailboxesTable).where(eq(adminMailboxesTable.address, address.toLowerCase())).limit(1);
-    if (existing.length) return res.status(409).json({ error: "Email address already exists" });
+    if (existing.length) { res.status(409).json({ error: "Email address already exists" }); return; }
     const passwordHash = password ? await bcrypt.hash(password, 12) : null;
     const [mb] = await db.insert(adminMailboxesTable).values({
       id: uuid(), name: name.trim(), address: address.toLowerCase().trim(),
@@ -64,7 +60,7 @@ router.post("/admin/mail/mailboxes", requireAdmin, async (req, res) => {
 });
 
 // PATCH /api/admin/mail/mailboxes/:id
-router.patch("/admin/mail/mailboxes/:id", requireAdmin, async (req, res) => {
+router.patch("/admin/mail/mailboxes/:id", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { name, address, description, password, storageLimitMb, isActive } = req.body;
     const updates: any = {};
@@ -73,38 +69,49 @@ router.patch("/admin/mail/mailboxes/:id", requireAdmin, async (req, res) => {
     if (storageLimitMb !== undefined) updates.storageLimitMb = Number(storageLimitMb);
     if (isActive !== undefined) updates.isActive = isActive;
     if (address !== undefined) {
-      if (!EMAIL_RE.test(address)) return res.status(400).json({ error: "Invalid email address format" });
+      if (!EMAIL_RE.test(address)) { res.status(400).json({ error: "Invalid email address format" }); return; }
       const existing = await db.select({ id: adminMailboxesTable.id }).from(adminMailboxesTable)
         .where(eq(adminMailboxesTable.address, address.toLowerCase())).limit(1);
-      if (existing.length && existing[0].id !== req.params.id) return res.status(409).json({ error: "Email address already exists" });
+      if (existing.length && existing[0].id !== req.params.id) { res.status(409).json({ error: "Email address already exists" }); return; }
       updates.address = address.toLowerCase().trim();
     }
     if (password !== undefined) {
-      if (password.length < 6) return res.status(400).json({ error: "Password must be at least 6 characters" });
+      if (password.length < 6) { res.status(400).json({ error: "Password must be at least 6 characters" }); return; }
       updates.passwordHash = await bcrypt.hash(password, 12);
     }
-    if (!Object.keys(updates).length) return res.status(400).json({ error: "Nothing to update" });
-    await db.update(adminMailboxesTable).set(updates).where(eq(adminMailboxesTable.id, req.params.id));
-    const [mb] = await db.select().from(adminMailboxesTable).where(eq(adminMailboxesTable.id, req.params.id)).limit(1);
-    if (!mb) return res.status(404).json({ error: "Not found" });
+    if (!Object.keys(updates).length) { res.status(400).json({ error: "Nothing to update" }); return; }
+    await db.update(adminMailboxesTable).set(updates).where(eq(adminMailboxesTable.id, req.params.id as string));
+    const [mb] = await db.select().from(adminMailboxesTable).where(eq(adminMailboxesTable.id, req.params.id as string)).limit(1);
+    if (!mb) { res.status(404).json({ error: "Not found" }); return; }
     res.json(await mailboxWithStats(mb));
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
 // DELETE /api/admin/mail/mailboxes/:id
-router.delete("/admin/mail/mailboxes/:id", requireAdmin, async (req, res) => {
+router.delete("/admin/mail/mailboxes/:id", requireAdmin, async (req, res): Promise<void> => {
   try {
-    await db.delete(adminMailTable).where(eq(adminMailTable.mailboxId, req.params.id));
-    await db.delete(adminMailboxesTable).where(eq(adminMailboxesTable.id, req.params.id));
+    await db.delete(adminMailTable).where(eq(adminMailTable.mailboxId, req.params.id as string));
+    await db.delete(adminMailboxesTable).where(eq(adminMailboxesTable.id, req.params.id as string));
+    res.json({ ok: true });
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
+// PATCH /api/admin/mail/mailboxes/:id/reset-password
+router.patch("/admin/mail/mailboxes/:id/reset-password", requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const { newPassword } = req.body;
+    if (!newPassword || newPassword.length < 6) { res.status(400).json({ error: "Password must be at least 6 characters" }); return; }
+    const hash = await bcrypt.hash(newPassword, 12);
+    await db.update(adminMailboxesTable).set({ passwordHash: hash }).where(eq(adminMailboxesTable.id, req.params.id as string));
     res.json({ ok: true });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
 // GET /api/admin/mail/messages?mailboxId=&folder=
-router.get("/admin/mail/messages", requireAdmin, async (req, res) => {
+router.get("/admin/mail/messages", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { mailboxId, folder = "inbox" } = req.query as { mailboxId?: string; folder?: string };
-    if (!mailboxId) return res.status(400).json({ error: "mailboxId required" });
+    if (!mailboxId) { res.status(400).json({ error: "mailboxId required" }); return; }
     const msgs = await db.select().from(adminMailTable)
       .where(and(eq(adminMailTable.mailboxId, mailboxId), eq(adminMailTable.folder, folder)))
       .orderBy(desc(adminMailTable.createdAt));
@@ -113,32 +120,32 @@ router.get("/admin/mail/messages", requireAdmin, async (req, res) => {
 });
 
 // GET /api/admin/mail/messages/:id — also marks as read
-router.get("/admin/mail/messages/:id", requireAdmin, async (req, res) => {
+router.get("/admin/mail/messages/:id", requireAdmin, async (req, res): Promise<void> => {
   try {
-    const [msg] = await db.select().from(adminMailTable).where(eq(adminMailTable.id, req.params.id)).limit(1);
-    if (!msg) return res.status(404).json({ error: "Not found" });
-    if (!msg.isRead) await db.update(adminMailTable).set({ isRead: true }).where(eq(adminMailTable.id, req.params.id));
+    const [msg] = await db.select().from(adminMailTable).where(eq(adminMailTable.id, req.params.id as string)).limit(1);
+    if (!msg) { res.status(404).json({ error: "Not found" }); return; }
+    if (!msg.isRead) await db.update(adminMailTable).set({ isRead: true }).where(eq(adminMailTable.id, req.params.id as string));
     res.json({ ...msg, isRead: true });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
 // POST /api/admin/mail/send — send announcement/promo to users
-router.post("/admin/mail/send", requireAdmin, async (req, res) => {
+router.post("/admin/mail/send", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { mailboxId, subject, bodyText, bodyHtml, recipientType, customEmails, specificUserIds } = req.body;
-    if (!mailboxId || !subject || (!bodyText && !bodyHtml)) return res.status(400).json({ error: "mailboxId, subject and body are required" });
+    if (!mailboxId || !subject || (!bodyText && !bodyHtml)) { res.status(400).json({ error: "mailboxId, subject and body are required" }); return; }
     const [mailbox] = await db.select().from(adminMailboxesTable).where(eq(adminMailboxesTable.id, mailboxId)).limit(1);
-    if (!mailbox) return res.status(404).json({ error: "Mailbox not found" });
+    if (!mailbox) { res.status(404).json({ error: "Mailbox not found" }); return; }
     let toAddresses: string[] = [];
     if (recipientType === "all") {
-      toAddresses = (await db.select({ email: usersTable.email }).from(usersTable)).map(u => u.email).filter(Boolean);
+      toAddresses = (await db.select({ email: usersTable.email }).from(usersTable)).map(u => u.email).filter(Boolean) as string[];
     } else if (recipientType === "premium") {
-      toAddresses = (await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.isPremium, true))).map(u => u.email).filter(Boolean);
+      toAddresses = (await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.isPremium, true))).map(u => u.email).filter(Boolean) as string[];
     } else if (recipientType === "specific" && specificUserIds?.length) {
       const users = await db.select({ email: usersTable.email, id: usersTable.id }).from(usersTable);
-      toAddresses = users.filter(u => specificUserIds.includes(u.id)).map(u => u.email).filter(Boolean);
+      toAddresses = users.filter(u => specificUserIds.includes(u.id)).map(u => u.email).filter(Boolean) as string[];
     } else if (recipientType === "custom" && customEmails) {
-      toAddresses = customEmails.split(/[\n,;]+/).map((e: string) => e.trim()).filter(Boolean);
+      toAddresses = (customEmails as string).split(/[\n,;]+/).map((e: string) => e.trim()).filter(Boolean);
     }
     const [sent] = await db.insert(adminMailTable).values({
       id: uuid(), mailboxId, folder: "sent",
@@ -152,12 +159,12 @@ router.post("/admin/mail/send", requireAdmin, async (req, res) => {
 });
 
 // POST /api/admin/mail/draft
-router.post("/admin/mail/draft", requireAdmin, async (req, res) => {
+router.post("/admin/mail/draft", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { mailboxId, subject, bodyText, bodyHtml, recipientType } = req.body;
-    if (!mailboxId) return res.status(400).json({ error: "mailboxId required" });
+    if (!mailboxId) { res.status(400).json({ error: "mailboxId required" }); return; }
     const [mailbox] = await db.select().from(adminMailboxesTable).where(eq(adminMailboxesTable.id, mailboxId)).limit(1);
-    if (!mailbox) return res.status(404).json({ error: "Mailbox not found" });
+    if (!mailbox) { res.status(404).json({ error: "Mailbox not found" }); return; }
     const [draft] = await db.insert(adminMailTable).values({
       id: uuid(), mailboxId, folder: "drafts",
       fromAddress: mailbox.address, fromName: mailbox.name,
@@ -169,36 +176,36 @@ router.post("/admin/mail/draft", requireAdmin, async (req, res) => {
 });
 
 // PATCH /api/admin/mail/messages/:id
-router.patch("/admin/mail/messages/:id", requireAdmin, async (req, res) => {
+router.patch("/admin/mail/messages/:id", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { isRead, isStarred, folder } = req.body;
     const updates: any = {};
     if (isRead !== undefined) updates.isRead = isRead;
     if (isStarred !== undefined) updates.isStarred = isStarred;
     if (folder !== undefined) updates.folder = folder;
-    if (!Object.keys(updates).length) return res.status(400).json({ error: "Nothing to update" });
-    await db.update(adminMailTable).set(updates).where(eq(adminMailTable.id, req.params.id));
-    const [msg] = await db.select().from(adminMailTable).where(eq(adminMailTable.id, req.params.id)).limit(1);
+    if (!Object.keys(updates).length) { res.status(400).json({ error: "Nothing to update" }); return; }
+    await db.update(adminMailTable).set(updates).where(eq(adminMailTable.id, req.params.id as string));
+    const [msg] = await db.select().from(adminMailTable).where(eq(adminMailTable.id, req.params.id as string)).limit(1);
     res.json(msg);
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
 // DELETE /api/admin/mail/messages/:id
-router.delete("/admin/mail/messages/:id", requireAdmin, async (req, res) => {
+router.delete("/admin/mail/messages/:id", requireAdmin, async (req, res): Promise<void> => {
   try {
-    const [msg] = await db.select().from(adminMailTable).where(eq(adminMailTable.id, req.params.id)).limit(1);
-    if (!msg) return res.status(404).json({ error: "Not found" });
+    const [msg] = await db.select().from(adminMailTable).where(eq(adminMailTable.id, req.params.id as string)).limit(1);
+    if (!msg) { res.status(404).json({ error: "Not found" }); return; }
     if (msg.folder === "trash") {
-      await db.delete(adminMailTable).where(eq(adminMailTable.id, req.params.id));
+      await db.delete(adminMailTable).where(eq(adminMailTable.id, req.params.id as string));
     } else {
-      await db.update(adminMailTable).set({ folder: "trash" }).where(eq(adminMailTable.id, req.params.id));
+      await db.update(adminMailTable).set({ folder: "trash" }).where(eq(adminMailTable.id, req.params.id as string));
     }
     res.json({ ok: true });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
 // GET /api/admin/mail/users — for specific user targeting
-router.get("/admin/mail/users", requireAdmin, async (req, res) => {
+router.get("/admin/mail/users", requireAdmin, async (req, res): Promise<void> => {
   try {
     const users = await db.select({
       id: usersTable.id, displayName: usersTable.displayName,
@@ -241,31 +248,29 @@ If you didn't request this, you can safely ignore this email.
 const SYSTEM_TYPES = ["welcome", "password_reset"] as const;
 
 // GET /api/admin/mail/templates
-router.get("/admin/mail/templates", requireAdmin, async (req, res) => {
+router.get("/admin/mail/templates", requireAdmin, async (req, res): Promise<void> => {
   try {
     const rows = await db.select().from(emailTemplatesTable);
-    // System templates: return saved row or default stub
     const systemResults = SYSTEM_TYPES.map(type => {
       const row = rows.find(r => r.type === type);
       const defaults = TEMPLATE_DEFAULTS[type];
       return row ?? { id: null, type, label: null, vars: null, mailboxId: null, isEnabled: false, subject: defaults.subject, bodyText: defaults.bodyText, updatedAt: null };
     });
-    // Custom templates: everything else in the DB
     const customResults = rows.filter(r => !(SYSTEM_TYPES as readonly string[]).includes(r.type));
     res.json([...systemResults, ...customResults]);
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
 // POST /api/admin/mail/templates
-router.post("/admin/mail/templates", requireAdmin, async (req, res) => {
+router.post("/admin/mail/templates", requireAdmin, async (req, res): Promise<void> => {
   try {
     const { type, label, vars, mailboxId, subject, bodyText, isEnabled } = req.body;
-    if (!type?.trim()) return res.status(400).json({ error: "Template ID is required" });
-    const slug = type.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
-    if (!slug) return res.status(400).json({ error: "Template ID must contain valid characters" });
-    if ((SYSTEM_TYPES as readonly string[]).includes(slug)) return res.status(409).json({ error: "Cannot create a template with a reserved ID" });
+    if (!type?.trim()) { res.status(400).json({ error: "Template ID is required" }); return; }
+    const slug = (type as string).trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    if (!slug) { res.status(400).json({ error: "Template ID must contain valid characters" }); return; }
+    if ((SYSTEM_TYPES as readonly string[]).includes(slug)) { res.status(409).json({ error: "Cannot create a template with a reserved ID" }); return; }
     const existing = await db.select({ id: emailTemplatesTable.id }).from(emailTemplatesTable).where(eq(emailTemplatesTable.type, slug)).limit(1);
-    if (existing.length) return res.status(409).json({ error: "A template with this ID already exists" });
+    if (existing.length) { res.status(409).json({ error: "A template with this ID already exists" }); return; }
     const [row] = await db.insert(emailTemplatesTable).values({
       id: uuid(), type: slug,
       label: label?.trim() || null,
@@ -279,9 +284,9 @@ router.post("/admin/mail/templates", requireAdmin, async (req, res) => {
 });
 
 // PUT /api/admin/mail/templates/:type
-router.put("/admin/mail/templates/:type", requireAdmin, async (req, res) => {
+router.put("/admin/mail/templates/:type", requireAdmin, async (req, res): Promise<void> => {
   try {
-    const { type } = req.params;
+    const type = req.params.type as string;
     const { mailboxId, subject, bodyText, isEnabled, label, vars } = req.body;
     const existing = await db.select({ id: emailTemplatesTable.id }).from(emailTemplatesTable).where(eq(emailTemplatesTable.type, type)).limit(1);
     const updates: any = { mailboxId: mailboxId || null, subject, bodyText, isEnabled: !!isEnabled, updatedAt: new Date() };
@@ -298,10 +303,10 @@ router.put("/admin/mail/templates/:type", requireAdmin, async (req, res) => {
 });
 
 // DELETE /api/admin/mail/templates/:type
-router.delete("/admin/mail/templates/:type", requireAdmin, async (req, res) => {
+router.delete("/admin/mail/templates/:type", requireAdmin, async (req, res): Promise<void> => {
   try {
-    const { type } = req.params;
-    if ((SYSTEM_TYPES as readonly string[]).includes(type)) return res.status(400).json({ error: "System templates cannot be deleted" });
+    const type = req.params.type as string;
+    if ((SYSTEM_TYPES as readonly string[]).includes(type)) { res.status(400).json({ error: "System templates cannot be deleted" }); return; }
     await db.delete(emailTemplatesTable).where(eq(emailTemplatesTable.type, type));
     res.json({ ok: true });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
