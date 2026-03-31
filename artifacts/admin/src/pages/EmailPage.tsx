@@ -1021,19 +1021,20 @@ export default function EmailPage() {
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
-                <input
-                  type="text"
-                  value={cLocal}
-                  onChange={e => { setCLocal(e.target.value.toLowerCase().replace(/\s/g, "")); setCLocalError(""); }}
-                  placeholder="support"
-                  className={`w-full bg-white/5 border rounded-lg px-3 py-2 text-sm font-mono text-white placeholder:text-slate-600 outline-none focus:border-pink-500/50 ${cLocalError ? "border-red-500/50" : "border-white/10"}`}
-                />
+                <div className={`flex items-center bg-white/5 border rounded-lg overflow-hidden focus-within:border-pink-500/50 ${cLocalError ? "border-red-500/50" : "border-white/10"}`}>
+                  <input
+                    type="text"
+                    value={cLocal}
+                    onChange={e => { setCLocal(e.target.value.toLowerCase().replace(/\s/g, "")); setCLocalError(""); }}
+                    placeholder="support"
+                    className="flex-1 min-w-0 bg-transparent pl-3 py-2 text-sm font-mono text-white placeholder:text-slate-600 outline-none"
+                  />
+                  <span className="flex-shrink-0 max-w-[52%] truncate text-slate-400 text-sm font-mono pl-0.5 pr-3 py-2 select-none">
+                    @{detectedDomain || "…"}
+                  </span>
+                </div>
                 {cLocalError && <p className="text-xs text-red-400 mt-1">{cLocalError}</p>}
-                <p className="text-[10px] mt-1.5 font-mono truncate">
-                  <span className="text-slate-500">{cLocal || "username"}</span>
-                  <span className="text-slate-600">@{detectedDomain || "…"}</span>
-                </p>
-                <p className="text-[10px] text-slate-700 mt-0.5">Domain is automatically set from your server configuration</p>
+                <p className="text-[10px] text-slate-700 mt-1">Domain is automatically set from your server configuration</p>
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><KeyRound className="w-3 h-3" /> Password <span className="text-slate-600">(optional)</span></label>
@@ -1084,18 +1085,19 @@ export default function EmailPage() {
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
-                <input
-                  type="text"
-                  value={eLocal}
-                  onChange={e => { setELocal(e.target.value.toLowerCase().replace(/\s/g, "")); setELocalError(""); }}
-                  className={`w-full bg-white/5 border rounded-lg px-3 py-2 text-sm font-mono text-white outline-none focus:border-pink-500/50 ${eLocalError ? "border-red-500/50" : "border-white/10"}`}
-                />
+                <div className={`flex items-center bg-white/5 border rounded-lg overflow-hidden focus-within:border-pink-500/50 ${eLocalError ? "border-red-500/50" : "border-white/10"}`}>
+                  <input
+                    type="text"
+                    value={eLocal}
+                    onChange={e => { setELocal(e.target.value.toLowerCase().replace(/\s/g, "")); setELocalError(""); }}
+                    className="flex-1 min-w-0 bg-transparent pl-3 py-2 text-sm font-mono text-white outline-none"
+                  />
+                  <span className="flex-shrink-0 max-w-[52%] truncate text-slate-400 text-sm font-mono pl-0.5 pr-3 py-2 select-none">
+                    @{detectedDomain || "…"}
+                  </span>
+                </div>
                 {eLocalError && <p className="text-xs text-red-400 mt-1">{eLocalError}</p>}
-                <p className="text-[10px] mt-1.5 font-mono truncate">
-                  <span className="text-slate-500">{eLocal || "username"}</span>
-                  <span className="text-slate-600">@{detectedDomain || "…"}</span>
-                </p>
-                <p className="text-[10px] text-slate-700 mt-0.5">Domain is fixed by server configuration</p>
+                <p className="text-[10px] text-slate-700 mt-1">Domain is fixed by server configuration</p>
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><HardDrive className="w-3 h-3" /> Storage Limit (MB)</label>
