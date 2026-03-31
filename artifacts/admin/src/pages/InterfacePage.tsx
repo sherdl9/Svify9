@@ -157,10 +157,20 @@ function AIMessage({ msg, onApply }: { msg: ChatMessage; onApply?: (code: string
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
+// ── Quick-access project roots ────────────────────────────────────────────────
+const PROJECT_ROOTS = [
+  { label: "Svify", path: "/artifacts/svify/src", color: "text-pink-400" },
+  { label: "Admin", path: "/artifacts/admin/src", color: "text-violet-400" },
+  { label: "API",   path: "/artifacts/api-server/src", color: "text-emerald-400" },
+  { label: "Root",  path: "/",                   color: "text-slate-400" },
+];
+
+const DEFAULT_PATH = "/artifacts/svify/src";
+
 export default function InterfacePage() {
 
   // ── File Manager state ────────────────────────────────────────────────────
-  const [fmPath, setFmPath] = useState("/");
+  const [fmPath, setFmPath] = useState(DEFAULT_PATH);
   const [listing, setListing] = useState<DirListing | null>(null);
   const [fmLoading, setFmLoading] = useState(false);
   const [fmMsg, setFmMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
@@ -204,6 +214,7 @@ export default function InterfacePage() {
 
   // ── Layout ────────────────────────────────────────────────────────────────
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "phone">("desktop");
+  const [previewApp, setPreviewApp] = useState<"svify" | "admin">("svify");
   const [previewOpen, setPreviewOpen] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
@@ -238,7 +249,7 @@ export default function InterfacePage() {
     finally { setFmLoading(false); }
   }, [fmPath]);
 
-  useEffect(() => { loadDir("/"); }, []);
+  useEffect(() => { loadDir(DEFAULT_PATH); }, []);
 
   useEffect(() => { const h = () => setContextMenu(null); window.addEventListener("click", h); return () => window.removeEventListener("click", h); }, []);
 
@@ -512,6 +523,8 @@ export default function InterfacePage() {
     : listing?.entries ?? [];
 
   const svifyUrl = `${window.location.origin}/svify/`;
+  const adminUrl = `${window.location.origin}/admin/`;
+  const previewUrl = previewApp === "svify" ? svifyUrl : adminUrl;
 
   return (
     <div className="h-full flex flex-col bg-[#0d1117] overflow-hidden">
@@ -577,6 +590,25 @@ export default function InterfacePage() {
                 <button onClick={() => setSidebarOpen(false)} className="p-1 rounded hover:bg-white/8 text-slate-600 hover:text-white transition flex-shrink-0" title="Collapse">
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
+              </div>
+
+              {/* Project quick-jump */}
+              <div className="flex items-center gap-0.5 px-2 py-1 border-b border-white/4 flex-shrink-0">
+                {PROJECT_ROOTS.map(r => {
+                  const isActive = r.path === "/" 
+                    ? !PROJECT_ROOTS.slice(0,-1).some(rr => fmPath.startsWith(rr.path))
+                    : fmPath.startsWith(r.path);
+                  return (
+                    <button key={r.path} onClick={() => {
+                      navigate(r.path);
+                      if (r.label === "Svify") { setPreviewApp("svify"); if (previewIframeRef.current) previewIframeRef.current.src = `${window.location.origin}/svify/`; }
+                      else if (r.label === "Admin") { setPreviewApp("admin"); if (previewIframeRef.current) previewIframeRef.current.src = `${window.location.origin}/admin/`; }
+                    }}
+                      className={`flex-1 text-center py-0.5 text-[10px] font-medium rounded transition hover:bg-white/8 ${isActive ? `${r.color} bg-white/6` : "text-slate-600 hover:text-slate-400"}`}>
+                      {r.label}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Action toolbar */}
@@ -816,14 +848,24 @@ export default function InterfacePage() {
         {/* ── Right: Live Preview ── */}
         {previewOpen && (
           <div className={`flex flex-col border-l border-white/6 bg-[#161b22] flex-shrink-0 ${previewDevice === "phone" ? "w-[300px]" : "w-[420px]"}`} style={{ minWidth: 280 }}>
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/6 flex-shrink-0">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Live Preview</span>
-              <div className="flex items-center gap-1">
-                <button onClick={() => setPreviewDevice("phone")} className={`p-1.5 rounded transition ${previewDevice === "phone" ? "bg-white/10 text-white" : "text-slate-600 hover:text-slate-400"}`} title="Phone"><Smartphone className="w-3.5 h-3.5" /></button>
-                <button onClick={() => setPreviewDevice("desktop")} className={`p-1.5 rounded transition ${previewDevice === "desktop" ? "bg-white/10 text-white" : "text-slate-600 hover:text-slate-400"}`} title="Desktop"><Monitor className="w-3.5 h-3.5" /></button>
-                <button onClick={() => { if (previewIframeRef.current) previewIframeRef.current.src = previewIframeRef.current.src; }} className="p-1.5 rounded text-slate-600 hover:text-slate-400 transition" title="Refresh"><RefreshCw className="w-3.5 h-3.5" /></button>
-                <a href={svifyUrl} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded text-slate-600 hover:text-slate-400 transition" title="Open in new tab"><ExternalLink className="w-3.5 h-3.5" /></a>
+            {/* App switcher + device controls */}
+            <div className="flex items-center gap-1 px-2 py-1.5 border-b border-white/6 flex-shrink-0">
+              {/* App toggle pills */}
+              <div className="flex items-center bg-white/4 rounded-lg p-0.5 gap-0.5 mr-1">
+                <button onClick={() => { setPreviewApp("svify"); if (previewIframeRef.current) previewIframeRef.current.src = svifyUrl; }}
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-all ${previewApp === "svify" ? "bg-pink-500 text-white shadow" : "text-slate-500 hover:text-slate-300"}`}>
+                  Svify
+                </button>
+                <button onClick={() => { setPreviewApp("admin"); if (previewIframeRef.current) previewIframeRef.current.src = adminUrl; }}
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-all ${previewApp === "admin" ? "bg-violet-500 text-white shadow" : "text-slate-500 hover:text-slate-300"}`}>
+                  Admin
+                </button>
               </div>
+              <div className="flex-1" />
+              <button onClick={() => setPreviewDevice("phone")} className={`p-1.5 rounded transition ${previewDevice === "phone" ? "bg-white/10 text-white" : "text-slate-600 hover:text-slate-400"}`} title="Phone"><Smartphone className="w-3.5 h-3.5" /></button>
+              <button onClick={() => setPreviewDevice("desktop")} className={`p-1.5 rounded transition ${previewDevice === "desktop" ? "bg-white/10 text-white" : "text-slate-600 hover:text-slate-400"}`} title="Desktop"><Monitor className="w-3.5 h-3.5" /></button>
+              <button onClick={() => { if (previewIframeRef.current) previewIframeRef.current.src = previewUrl; }} className="p-1.5 rounded text-slate-600 hover:text-slate-400 transition" title="Refresh"><RefreshCw className="w-3.5 h-3.5" /></button>
+              <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded text-slate-600 hover:text-slate-400 transition" title="Open in new tab"><ExternalLink className="w-3.5 h-3.5" /></a>
             </div>
             <div className="flex-1 overflow-hidden flex items-center justify-center bg-[#0d1117] p-2">
               {previewDevice === "phone" ? (
@@ -832,16 +874,16 @@ export default function InterfacePage() {
                     <div className="absolute top-0 left-1/2 -translate-x-1/2 w-16 h-4 bg-black rounded-b-xl z-10 flex items-center justify-center">
                       <div className="w-10 h-0.5 bg-white/10 rounded-full" />
                     </div>
-                    <iframe ref={previewIframeRef} src={svifyUrl} className="w-full h-full border-0 mt-4" title="Svify Mobile Preview" />
+                    <iframe ref={previewIframeRef} src={previewUrl} className="w-full h-full border-0 mt-4" title={`${previewApp === "svify" ? "Svify" : "Admin"} Mobile Preview`} />
                   </div>
                 </div>
               ) : (
                 <div className="w-full h-full rounded-lg overflow-hidden border border-white/8 shadow-lg">
                   <div className="h-6 bg-[#1e242c] border-b border-white/6 flex items-center px-2 gap-1.5 flex-shrink-0">
                     <div className="w-2 h-2 rounded-full bg-red-500/60" /><div className="w-2 h-2 rounded-full bg-amber-500/60" /><div className="w-2 h-2 rounded-full bg-emerald-500/60" />
-                    <div className="flex-1 mx-2 h-3.5 bg-white/5 rounded-full flex items-center px-2"><span className="text-[9px] text-slate-600 truncate">{svifyUrl}</span></div>
+                    <div className="flex-1 mx-2 h-3.5 bg-white/5 rounded-full flex items-center px-2"><span className="text-[9px] text-slate-600 truncate">{previewUrl}</span></div>
                   </div>
-                  <iframe ref={previewIframeRef} src={svifyUrl} className="w-full border-0" style={{ height: "calc(100% - 24px)" }} title="Svify Desktop Preview" />
+                  <iframe ref={previewIframeRef} src={previewUrl} className="w-full border-0" style={{ height: "calc(100% - 24px)" }} title={`${previewApp === "svify" ? "Svify" : "Admin"} Desktop Preview`} />
                 </div>
               )}
             </div>

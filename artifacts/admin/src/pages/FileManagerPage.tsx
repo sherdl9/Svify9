@@ -522,7 +522,7 @@ export default function FileManagerPage() {
   };
 
   const selectedNames = Array.from(selected);
-  const allNames = listing?.entries.map(e => e.name) || [];
+  const allNames = listing?.entries?.map(e => e.name) ?? [];
 
   return (
     <div className="flex flex-col h-full gap-4">
