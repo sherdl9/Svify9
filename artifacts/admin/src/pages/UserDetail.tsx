@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useAdminStore } from "@/store/useAdminStore";
-import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser, getUserActivity, getUserActivityChart } from "@/lib/api";
+import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser, getUserActivity, getUserActivityChart, getUserFriends } from "@/lib/api";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line, LineChart
 } from "recharts";
@@ -40,6 +40,18 @@ interface UserData {
   resetToken: string | null;
   resetTokenExpiresAt: string | null;
   sessions: SessionData[];
+}
+
+interface FriendUser {
+  id: string;
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  email: string;
+  isPremium: boolean;
+  isBanned: boolean;
+  createdAt: string | null;
+  friendsSince: string | null;
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -125,6 +137,22 @@ export default function UserDetail() {
 
   const [sessionLocations, setSessionLocations] = useState<Record<string, string>>({});
   const [locationsLoading, setLocationsLoading] = useState(false);
+
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [friendsList, setFriendsList] = useState<FriendUser[]>([]);
+  const [friendsLoading, setFriendsLoading] = useState(false);
+
+  const openFriends = async () => {
+    setFriendsOpen(true);
+    if (friendsList.length > 0) return;
+    setFriendsLoading(true);
+    try {
+      const data = await getUserFriends(id!);
+      setFriendsList(data);
+    } catch { /* ignore */ } finally {
+      setFriendsLoading(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -574,7 +602,6 @@ export default function UserDetail() {
                 {[
                   { icon: Music2, label: "Total Plays", value: activityData.stats.playCount, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20" },
                   { icon: ListMusic, label: "Playlists", value: activityData.stats.playlistCount, color: "text-blue-400", bg: "bg-blue-500/10 border-blue-500/20" },
-                  { icon: Users2, label: "Friends", value: activityData.stats.friendCount, color: "text-purple-400", bg: "bg-purple-500/10 border-purple-500/20" },
                   { icon: Shield, label: "Warnings", value: activityData.stats.warnCount, color: activityData.stats.warnCount > 0 ? "text-red-400" : "text-slate-400", bg: activityData.stats.warnCount > 0 ? "bg-red-500/10 border-red-500/20" : "bg-white/5 border-white/10" },
                 ].map(({ icon: Icon, label, value, color, bg }) => (
                   <div key={label} className={`rounded-xl border px-4 py-3 flex flex-col gap-1 ${bg}`}>
@@ -585,6 +612,20 @@ export default function UserDetail() {
                     <span className={`text-2xl font-bold ${color}`}>{value}</span>
                   </div>
                 ))}
+                {/* Friends — clickable */}
+                <button
+                  onClick={openFriends}
+                  className="rounded-xl border px-4 py-3 flex flex-col gap-1 bg-purple-500/10 border-purple-500/20 hover:bg-purple-500/20 transition text-left group"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Users2 className="w-3.5 h-3.5 text-purple-400" />
+                    <span className="text-xs text-slate-500">Friends</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold text-purple-400">{activityData.stats.friendCount}</span>
+                    <span className="text-xs text-purple-400/60 group-hover:text-purple-400 transition">View →</span>
+                  </div>
+                </button>
               </div>
 
               {/* Member info */}
@@ -820,6 +861,89 @@ export default function UserDetail() {
           </div>
         )}
       </div>
+
+      {/* Friends modal */}
+      {friendsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setFriendsOpen(false)} />
+          <div className="relative bg-[#1a1a2e] border border-white/10 rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-2xl">
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <Users2 className="w-4 h-4 text-purple-400" />
+                <span className="font-semibold text-white text-sm">
+                  Friends
+                  {!friendsLoading && (
+                    <span className="ml-2 text-xs text-slate-500 font-normal">{friendsList.length} total</span>
+                  )}
+                </span>
+              </div>
+              <button onClick={() => setFriendsOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 transition">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="overflow-y-auto flex-1 px-2 py-2">
+              {friendsLoading && (
+                <div className="flex items-center justify-center py-10 text-slate-500 gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin" /> Loading…
+                </div>
+              )}
+              {!friendsLoading && friendsList.length === 0 && (
+                <div className="flex flex-col items-center justify-center py-10 text-slate-600">
+                  <Users2 className="w-8 h-8 mb-2 opacity-30" />
+                  <p className="text-sm">No friends yet</p>
+                </div>
+              )}
+              {!friendsLoading && friendsList.map(friend => (
+                <div
+                  key={friend.id}
+                  className="flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-white/5 transition group"
+                >
+                  {/* Avatar */}
+                  <div className="flex-shrink-0">
+                    {friend.avatarUrl ? (
+                      <img src={friend.avatarUrl} alt="" className="w-9 h-9 rounded-full object-cover" />
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-purple-600/30 flex items-center justify-center text-purple-300 text-sm font-bold">
+                        {(friend.displayName || friend.username).charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                  {/* Info */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-semibold text-white truncate">
+                        {friend.displayName || friend.username}
+                      </span>
+                      {friend.isPremium && (
+                        <span className="text-[10px] bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full border border-yellow-500/30">Premium</span>
+                      )}
+                      {friend.isBanned && (
+                        <span className="text-[10px] bg-red-500/20 text-red-400 px-1.5 py-0.5 rounded-full border border-red-500/30">Banned</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-xs text-slate-500">@{friend.username}</span>
+                      {friend.friendsSince && (
+                        <span className="text-xs text-slate-600">· Friends since {new Date(friend.friendsSince).toLocaleDateString()}</span>
+                      )}
+                    </div>
+                  </div>
+                  {/* Link to their admin profile */}
+                  <button
+                    onClick={() => { setFriendsOpen(false); navigate(`/users/${friend.id}`); }}
+                    className="opacity-0 group-hover:opacity-100 transition px-3 py-1.5 rounded-lg border border-white/10 text-xs text-slate-400 hover:border-purple-500/50 hover:text-purple-400 flex items-center gap-1"
+                  >
+                    <User className="w-3 h-3" /> Profile
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable, recentlyPlayedTable, playlistsTable, friendshipsTable } from "@workspace/db";
-import { eq, desc, like, or, count, sql } from "drizzle-orm";
+import { eq, desc, like, or, count, sql, and, inArray } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
@@ -568,6 +568,51 @@ router.get("/admin/stats", requireAdmin, async (req, res) => {
     const [{ sessionCount }] = await db.select({ sessionCount: count() }).from(sessionsTable);
 
     res.json({ totalUsers: total, premiumUsers: premium, suspendedUsers: suspended, activeSessions: sessionCount });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// GET /api/admin/users/:id/friends — full friends list for a user
+router.get("/admin/users/:id/friends", requireAdmin, async (req, res) => {
+  try {
+    const userId = req.params.id;
+
+    const friendships = await db.select().from(friendshipsTable).where(
+      and(
+        or(eq(friendshipsTable.requesterId, userId), eq(friendshipsTable.receiverId, userId)),
+        eq(friendshipsTable.status, "accepted"),
+      )
+    );
+
+    if (friendships.length === 0) { res.json([]); return; }
+
+    const friendIds = friendships.map(f => f.requesterId === userId ? f.receiverId : f.requesterId);
+
+    const users = await db.select({
+      id: usersTable.id,
+      username: usersTable.username,
+      displayName: usersTable.displayName,
+      avatarUrl: usersTable.avatarUrl,
+      email: usersTable.email,
+      isPremium: usersTable.isPremium,
+      isBanned: usersTable.isBanned,
+      createdAt: usersTable.createdAt,
+    }).from(usersTable).where(inArray(usersTable.id, friendIds));
+
+    const friendshipMap = new Map(
+      friendships.map(f => [
+        f.requesterId === userId ? f.receiverId : f.requesterId,
+        f.createdAt,
+      ])
+    );
+
+    const result = users.map(u => ({
+      ...u,
+      friendsSince: friendshipMap.get(u.id) ?? null,
+    }));
+
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
   }
