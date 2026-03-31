@@ -356,6 +356,58 @@ router.post("/auth/reset-password", async (req, res) => {
   }
 });
 
+// POST /api/auth/change-email (authenticated)
+router.post("/auth/change-email", requireAuth, async (req, res): Promise<void> => {
+  try {
+    const { newEmail, currentPassword } = req.body as { newEmail?: string; currentPassword?: string };
+
+    if (!newEmail || !currentPassword) {
+      res.status(400).json({ error: "newEmail and currentPassword are required" });
+      return;
+    }
+
+    const normalizedEmail = newEmail.toLowerCase().trim();
+    const emailRe = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
+    if (!emailRe.test(normalizedEmail)) {
+      res.status(400).json({ error: "Invalid email address format" });
+      return;
+    }
+
+    const [user] = await db
+      .select({ passwordHash: usersTable.passwordHash, email: usersTable.email })
+      .from(usersTable)
+      .where(eq(usersTable.id, req.userId!))
+      .limit(1);
+
+    if (!user || !await bcrypt.compare(currentPassword, user.passwordHash)) {
+      res.status(401).json({ error: "Current password is incorrect" });
+      return;
+    }
+
+    if (user.email.toLowerCase() === normalizedEmail) {
+      res.status(400).json({ error: "That is already your current email address" });
+      return;
+    }
+
+    // Check uniqueness
+    const [existing] = await db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(eq(usersTable.email, normalizedEmail))
+      .limit(1);
+
+    if (existing) {
+      res.status(409).json({ error: "That email address is already in use" });
+      return;
+    }
+
+    await db.update(usersTable).set({ email: normalizedEmail }).where(eq(usersTable.id, req.userId!));
+    res.json({ ok: true, email: normalizedEmail });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // POST /api/auth/change-password (authenticated)
 router.post("/auth/change-password", requireAuth, async (req, res) => {
   try {

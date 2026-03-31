@@ -6,7 +6,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import {
   Camera, Music2, ChevronRight, ChevronLeft,
   Globe, User, MapPin, Headphones,
-  ArrowLeft, Check, Loader2, X
+  ArrowLeft, Check, Loader2, X, Lock, Mail, Eye, EyeOff
 } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -51,6 +51,19 @@ export default function ProfileSetup() {
   // Socials — pre-filled
   const [websiteUrl, setWebsiteUrl] = useState(profile?.websiteUrl || "");
 
+  // Email change
+  const [newEmail, setNewEmail] = useState(user?.email || "");
+  const [emailCurrentPassword, setEmailCurrentPassword] = useState("");
+  const [showEmailPassword, setShowEmailPassword] = useState(false);
+
+  // Password change
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+
   // Re-sync if the store profile loads after initial render
   useEffect(() => {
     if (profile) {
@@ -67,7 +80,10 @@ export default function ProfileSetup() {
         setAvatarPreview(profile.avatarUrl);
       }
     }
-  }, [profile]);
+    if (user?.email) {
+      setNewEmail(e => e || user.email);
+    }
+  }, [profile, user]);
 
   // Fetch username change quota (only relevant if the user already has a username)
   useEffect(() => {
@@ -148,12 +164,76 @@ export default function ProfileSetup() {
     }
   };
 
+  const emailChanged = newEmail.trim().toLowerCase() !== (user?.email || "").toLowerCase();
+  const passwordFilled = !!(currentPassword || newPassword || confirmPassword);
+
   const handleSave = async () => {
     setIsSaving(true);
     setError("");
     setSaveSuccess(false);
 
     try {
+      // ── Email change ──────────────────────────────────────────────────────
+      if (emailChanged) {
+        if (!emailCurrentPassword) {
+          setError("Enter your current password to change your email address.");
+          setIsSaving(false);
+          return;
+        }
+        const emailRes = await fetch(`${BASE}/api/auth/change-email`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+          },
+          body: JSON.stringify({ newEmail: newEmail.trim(), currentPassword: emailCurrentPassword }),
+        });
+        if (!emailRes.ok) {
+          const d = await emailRes.json().catch(() => ({})) as { error?: string };
+          setError(d.error || "Failed to update email address.");
+          setIsSaving(false);
+          return;
+        }
+      }
+
+      // ── Password change ────────────────────────────────────────────────────
+      if (passwordFilled) {
+        if (!currentPassword) {
+          setError("Enter your current password to change it.");
+          setIsSaving(false);
+          return;
+        }
+        if (!newPassword) {
+          setError("Enter a new password.");
+          setIsSaving(false);
+          return;
+        }
+        if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+          setError("New password must be at least 8 characters and include an uppercase letter and a number.");
+          setIsSaving(false);
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          setError("Passwords don't match.");
+          setIsSaving(false);
+          return;
+        }
+        const pwRes = await fetch(`${BASE}/api/auth/change-password`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+          },
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
+        if (!pwRes.ok) {
+          const d = await pwRes.json().catch(() => ({})) as { error?: string };
+          setError(d.error || "Failed to update password.");
+          setIsSaving(false);
+          return;
+        }
+      }
+
       const cleanUsername = username.replace(/^@/, "").trim();
 
       // Final format check
@@ -436,6 +516,79 @@ export default function ProfileSetup() {
               )}
             </div>
 
+            {/* ── Password ─────────────────────────────────────────────── */}
+            <div className="flex flex-col gap-3 rounded-xl border border-white/10 p-4">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[#B3B3B3]" />
+                <span className="text-sm font-semibold text-white">Change Password</span>
+                <span className="text-xs text-[#B3B3B3] ml-auto">Leave blank to keep current</span>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[#B3B3B3]">Current Password</label>
+                <div className="relative">
+                  <input
+                    type={showCurrentPw ? "text" : "password"}
+                    value={currentPassword}
+                    onChange={e => setCurrentPassword(e.target.value)}
+                    placeholder="Your current password"
+                    autoComplete="current-password"
+                    className="w-full bg-[#2A2A2A] text-white placeholder:text-[#666] rounded-md px-4 pr-10 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary transition"
+                  />
+                  <button type="button" onClick={() => setShowCurrentPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#B3B3B3] hover:text-white transition">
+                    {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[#B3B3B3]">New Password</label>
+                <div className="relative">
+                  <input
+                    type={showNewPw ? "text" : "password"}
+                    value={newPassword}
+                    onChange={e => setNewPassword(e.target.value)}
+                    placeholder="New password"
+                    autoComplete="new-password"
+                    className="w-full bg-[#2A2A2A] text-white placeholder:text-[#666] rounded-md px-4 pr-10 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary transition"
+                  />
+                  <button type="button" onClick={() => setShowNewPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#B3B3B3] hover:text-white transition">
+                    {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {newPassword && (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) && (
+                  <p className="text-xs text-yellow-400">Min. 8 chars · one uppercase · one number</p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-medium text-[#B3B3B3]">Confirm New Password</label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPw ? "text" : "password"}
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    autoComplete="new-password"
+                    className={`w-full bg-[#2A2A2A] text-white placeholder:text-[#666] rounded-md px-4 pr-10 py-2.5 text-sm outline-none focus:ring-2 transition ${
+                      confirmPassword && confirmPassword !== newPassword ? "ring-1 ring-red-500 focus:ring-red-500" :
+                      confirmPassword && confirmPassword === newPassword && newPassword ? "ring-1 ring-primary focus:ring-primary" :
+                      "focus:ring-primary"
+                    }`}
+                  />
+                  <button type="button" onClick={() => setShowConfirmPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#B3B3B3] hover:text-white transition">
+                    {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {confirmPassword && confirmPassword !== newPassword && (
+                  <p className="text-xs text-red-400">Passwords don't match</p>
+                )}
+                {confirmPassword && confirmPassword === newPassword && newPassword && (
+                  <p className="text-xs text-primary">Passwords match</p>
+                )}
+              </div>
+            </div>
+
             <div className="flex flex-col gap-1.5">
               <label className="text-sm font-semibold text-white">Bio</label>
               <textarea
@@ -447,6 +600,41 @@ export default function ProfileSetup() {
                 className="w-full bg-[#3E3E3E] text-white placeholder:text-[#B3B3B3] rounded-md px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary transition resize-none"
               />
               <p className="text-xs text-[#B3B3B3] text-right">{bio.length}/200</p>
+            </div>
+
+            {/* ── Email Address ─────────────────────────────────────────────── */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-sm font-semibold text-white flex items-center gap-2">
+                <Mail className="w-4 h-4 text-[#B3B3B3]" /> Email Address
+              </label>
+              <input
+                type="email"
+                value={newEmail}
+                onChange={e => setNewEmail(e.target.value)}
+                placeholder="your@email.com"
+                autoComplete="email"
+                className={`w-full bg-[#3E3E3E] text-white placeholder:text-[#B3B3B3] rounded-md px-4 py-3 text-sm outline-none focus:ring-2 transition ${
+                  emailChanged ? "ring-1 ring-primary focus:ring-primary" : "focus:ring-primary"
+                }`}
+              />
+              {emailChanged && (
+                <div className="flex flex-col gap-1.5 mt-1 p-3 rounded-lg bg-white/5 border border-white/10">
+                  <p className="text-xs text-[#B3B3B3]">Enter your current password to confirm this change.</p>
+                  <div className="relative">
+                    <input
+                      type={showEmailPassword ? "text" : "password"}
+                      value={emailCurrentPassword}
+                      onChange={e => setEmailCurrentPassword(e.target.value)}
+                      placeholder="Current password"
+                      autoComplete="current-password"
+                      className="w-full bg-[#2A2A2A] text-white placeholder:text-[#666] rounded-md px-4 pr-10 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary transition"
+                    />
+                    <button type="button" onClick={() => setShowEmailPassword(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#B3B3B3] hover:text-white transition">
+                      {showEmailPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
