@@ -151,7 +151,7 @@ router.post("/admin/auth/forgot-password", async (req, res) => {
     }
 
     // Always return 200 to prevent enumeration
-    if (!admin) { res.json({ ok: true, message: "If this account exists, a reset token has been generated." }); return; }
+    if (!admin) { res.json({ ok: true, emailSent: true, message: "If this account exists, a reset link has been sent to its email address." }); return; }
 
     const { v4: uuid } = await import("uuid");
     const resetToken = uuid();
@@ -159,12 +159,54 @@ router.post("/admin/auth/forgot-password", async (req, res) => {
 
     await db.update(adminAccountsTable).set({ resetToken, resetTokenExpiresAt }).where(eq(adminAccountsTable.id, admin.id));
 
-    // Return token in response (admin can configure email separately)
+    const domain = process.env.REPLIT_DEV_DOMAIN || process.env.REPLIT_DOMAINS?.split(",")[0]?.trim() || req.get("host") || "localhost";
+    const resetLink = `https://${domain}/admin/?reset=${resetToken}`;
+
+    // ── Try to send via SMTP ────────────────────────────────────────────
+    const { sendMail, getSmtpConfig } = await import("../lib/mailService");
+    const smtpCfg = await getSmtpConfig();
+
+    const adminEmail = admin.email?.trim();
+    const hasRealEmail = adminEmail && !adminEmail.endsWith(".local");
+
+    if (smtpCfg && hasRealEmail) {
+      const result = await sendMail({
+        from: smtpCfg.from,
+        fromName: "Svify Admin",
+        to: adminEmail!,
+        subject: "Admin Panel — Password Reset",
+        text: `Hello ${admin.username},\n\nYou requested a password reset for your Svify admin account.\n\nClick the link below to set a new password (valid for 2 hours):\n\n${resetLink}\n\nIf you did not request this, you can safely ignore this email.\n\n— Svify`,
+        html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:24px">
+  <h2 style="color:#111;margin-bottom:8px">Password Reset</h2>
+  <p style="color:#555;margin-bottom:20px">Hello <strong>${admin.username}</strong>,</p>
+  <p style="color:#555;margin-bottom:20px">You requested a password reset for your Svify admin account. Click the button below to set a new password. This link is valid for <strong>2 hours</strong>.</p>
+  <a href="${resetLink}" style="display:inline-block;background:#16a34a;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;margin-bottom:20px">Reset My Password</a>
+  <p style="color:#999;font-size:12px">Or copy this link:<br><code style="background:#f3f4f6;padding:4px 8px;border-radius:4px;font-size:11px">${resetLink}</code></p>
+  <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
+  <p style="color:#bbb;font-size:12px">If you did not request this, ignore this email. Your password will not change.</p>
+</div>`,
+      });
+
+      if (result.ok) {
+        res.json({ ok: true, emailSent: true, message: `Reset link sent to ${adminEmail}` });
+        return;
+      }
+    }
+
+    // ── SMTP not configured or admin has no real email — return token as fallback ──
+    const reason = !smtpCfg
+      ? "SMTP is not configured"
+      : !hasRealEmail
+        ? "No real email address is set on this admin account"
+        : "SMTP delivery failed";
+
     res.json({
       ok: true,
-      message: "Reset token generated. Configure email to send this automatically.",
+      emailSent: false,
+      smtpFallback: true,
+      message: `${reason} — copy this reset link and open it in your browser:`,
       resetToken,
-      resetLink: `/admin/?reset=${resetToken}`,
+      resetLink,
     });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });

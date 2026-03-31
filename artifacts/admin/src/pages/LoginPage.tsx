@@ -98,13 +98,24 @@ export default function LoginPage() {
 
         {error && <div className="bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg px-4 py-3 text-sm mb-4">{error}</div>}
         {info && !error && (
-          <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 rounded-lg px-4 py-3 text-sm mb-4 space-y-1">
+          <div className={`border rounded-lg px-4 py-3 text-sm mb-4 space-y-1 ${
+            info.smtpFallback
+              ? "bg-amber-500/10 border-amber-500/20 text-amber-300"
+              : "bg-emerald-500/10 border-emerald-500/20 text-emerald-300"
+          }`}>
             <p>{info.message}</p>
-            {info.resetToken && (
-              <div className="mt-2">
-                <p className="text-xs text-slate-400 mb-1">Reset token (share securely):</p>
-                <code className="bg-white/5 text-emerald-300 text-xs px-2 py-1 rounded block break-all">{info.resetToken}</code>
-                <p className="text-xs text-slate-500 mt-1">Or use: <code className="font-mono">{info.resetLink}</code></p>
+            {info.smtpFallback && info.resetLink && (
+              <div className="mt-2 space-y-2">
+                <p className="text-xs text-slate-400">Open this link in your browser to reset your password:</p>
+                <a
+                  href={info.resetLink}
+                  className="bg-white/5 text-amber-200 text-xs px-2 py-1.5 rounded block break-all hover:bg-white/10 transition font-mono"
+                >
+                  {info.resetLink}
+                </a>
+                <p className="text-xs text-slate-500">
+                  To receive this by email in the future, configure SMTP in Admin → Config → Email (SMTP) and set a real email address on your admin account.
+                </p>
               </div>
             )}
           </div>
@@ -171,7 +182,7 @@ export default function LoginPage() {
               disabled={loading || !loginField.trim()}
               className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg py-3 text-sm transition disabled:opacity-50"
             >
-              {loading ? "Sending…" : "Generate Reset Token"}
+              {loading ? "Sending…" : "Send Reset Email"}
             </button>
           </form>
         )}
