@@ -29,8 +29,9 @@ interface UserOption {
 }
 
 interface EmailTemplate {
-  id: string | null; type: string; mailboxId: string | null;
-  subject: string; bodyText: string; isEnabled: boolean; updatedAt: string | null;
+  id: string | null; type: string; label: string | null; vars: string | null;
+  mailboxId: string | null; subject: string; bodyText: string;
+  isEnabled: boolean; updatedAt: string | null;
 }
 
 type Folder = "inbox" | "sent" | "drafts" | "spam" | "trash";
@@ -161,6 +162,14 @@ export default function EmailPage() {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState<string | null>(null);
+  const [deletingTemplate, setDeletingTemplate] = useState<string | null>(null);
+
+  // New template modal
+  const [showNewTemplate, setShowNewTemplate] = useState(false);
+  const [newTmplLabel, setNewTmplLabel] = useState("");
+  const [newTmplType, setNewTmplType] = useState("");
+  const [newTmplVarsInput, setNewTmplVarsInput] = useState("");
+  const [newTmplSaving, setNewTmplSaving] = useState(false);
 
   const selectedMailbox = mailboxes.find(m => m.id === selectedMailboxId) ?? null;
 
@@ -333,14 +342,44 @@ export default function EmailPage() {
   const saveTemplate = async (tmpl: EmailTemplate) => {
     setSavingTemplate(tmpl.type);
     try {
+      const varsArr = tmpl.vars ? (typeof tmpl.vars === "string" ? JSON.parse(tmpl.vars) : tmpl.vars) : null;
       const updated: EmailTemplate = await apiJSON(`${API}/templates/${tmpl.type}`, {
         method: "PUT",
-        body: JSON.stringify({ mailboxId: tmpl.mailboxId, subject: tmpl.subject, bodyText: tmpl.bodyText, isEnabled: tmpl.isEnabled }),
+        body: JSON.stringify({ mailboxId: tmpl.mailboxId, subject: tmpl.subject, bodyText: tmpl.bodyText, isEnabled: tmpl.isEnabled, label: tmpl.label, vars: varsArr }),
       });
       setTemplates(prev => prev.map(t => t.type === updated.type ? updated : t));
-      flash(`${tmpl.type === "welcome" ? "Welcome" : "Password reset"} email saved`);
+      flash("Template saved");
     } catch (e: any) { flash(e.message, "error"); }
     finally { setSavingTemplate(null); }
+  };
+
+  const createTemplate = async () => {
+    if (!newTmplLabel.trim() || !newTmplType.trim()) return;
+    setNewTmplSaving(true);
+    try {
+      const vars = newTmplVarsInput.trim()
+        ? newTmplVarsInput.split(",").map(v => `{{${v.trim().replace(/[{}]/g, "")}}}`).filter(Boolean)
+        : [];
+      const created: EmailTemplate = await apiJSON(`${API}/templates`, {
+        method: "POST",
+        body: JSON.stringify({ type: newTmplType.trim(), label: newTmplLabel.trim(), vars, subject: "", bodyText: "", isEnabled: false }),
+      });
+      setTemplates(prev => [...prev, created]);
+      setShowNewTemplate(false);
+      setNewTmplLabel(""); setNewTmplType(""); setNewTmplVarsInput("");
+      flash("Template created");
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setNewTmplSaving(false); }
+  };
+
+  const deleteTemplate = async (type: string) => {
+    setDeletingTemplate(type);
+    try {
+      await apiFetch(`${API}/templates/${type}`, { method: "DELETE" });
+      setTemplates(prev => prev.filter(t => t.type !== type));
+      flash("Template deleted");
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setDeletingTemplate(null); }
   };
 
   const openCompose = async () => {
@@ -569,124 +608,243 @@ export default function EmailPage() {
         )}
 
         {/* === AUTOMATED EMAILS === */}
-        {view === "automated" && (
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <div className="flex items-center gap-2 px-6 py-4 border-b border-white/5 flex-shrink-0">
-              <Sparkles className="w-4 h-4 text-pink-400" />
-              <h2 className="text-sm font-semibold text-white">Automated Emails</h2>
-              <span className="text-xs text-slate-500 bg-white/5 px-2 py-0.5 rounded-full ml-1">system-triggered</span>
-            </div>
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              <p className="text-xs text-slate-500">These emails are sent automatically by the system. Configure which mailbox they come from, customize the subject and body, then enable them.</p>
-              {loadingTemplates ? (
-                <div className="flex justify-center pt-12"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>
-              ) : (
-                [
-                  { type: "welcome", title: "Welcome Email", desc: "Sent to new users immediately after they sign up.", vars: ["{{displayName}}", "{{email}}"], icon: MailPlus },
-                  { type: "password_reset", title: "Password Reset Email", desc: "Sent when a user requests a password reset link.", vars: ["{{displayName}}", "{{email}}", "{{resetLink}}", "{{resetToken}}"], icon: KeyRound },
-                ].map(({ type, title, desc, vars, icon: Icon }) => {
-                  const tmpl = templates.find(t => t.type === type) ?? { id: null, type, mailboxId: null, subject: "", bodyText: "", isEnabled: false, updatedAt: null };
-                  const isSaving = savingTemplate === type;
-                  return (
-                    <div key={type} className="bg-[#111] border border-white/5 rounded-xl overflow-hidden">
-                      {/* Card header */}
-                      <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-7 h-7 rounded-lg bg-pink-900/30 flex items-center justify-center">
-                            <Icon className="w-3.5 h-3.5 text-pink-400" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold text-white">{title}</p>
-                            <p className="text-[11px] text-slate-500">{desc}</p>
-                          </div>
-                        </div>
-                        <label className="flex items-center gap-2 cursor-pointer select-none">
-                          <span className="text-xs text-slate-500">{tmpl.isEnabled ? "Enabled" : "Disabled"}</span>
-                          <div
-                            onClick={() => setTemplates(prev => prev.map(t => t.type === type ? { ...t, isEnabled: !t.isEnabled } : t).concat(prev.find(t => t.type === type) ? [] : [{ ...tmpl, isEnabled: !tmpl.isEnabled }]))}
-                            className={`relative w-9 h-5 rounded-full transition cursor-pointer ${tmpl.isEnabled ? "bg-emerald-500" : "bg-white/15"}`}
-                          >
-                            <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${tmpl.isEnabled ? "translate-x-4" : ""}`} />
-                          </div>
-                        </label>
-                      </div>
-                      <div className="p-5 space-y-4">
-                        {/* Mailbox selector */}
-                        <div>
-                          <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5">
-                            <Mail className="w-3 h-3" /> Send From Mailbox
-                          </label>
-                          {mailboxes.length === 0 ? (
-                            <p className="text-xs text-slate-600 py-2">No mailboxes available — <button onClick={() => setShowCreate(true)} className="text-pink-500 hover:text-pink-400">create one first</button></p>
-                          ) : (
-                            <select
-                              value={tmpl.mailboxId ?? ""}
-                              onChange={e => setTemplates(prev => {
-                                const has = prev.find(t => t.type === type);
-                                if (has) return prev.map(t => t.type === type ? { ...t, mailboxId: e.target.value || null } : t);
-                                return [...prev, { ...tmpl, mailboxId: e.target.value || null }];
-                              })}
-                              className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-                            >
-                              <option value="">— Select a mailbox —</option>
-                              {mailboxes.map(mb => <option key={mb.id} value={mb.id}>{mb.name} &lt;{mb.address}&gt;</option>)}
-                            </select>
-                          )}
-                        </div>
-                        {/* Subject */}
-                        <div>
-                          <label className="text-xs text-slate-400 mb-1.5 block">Subject</label>
-                          <input
-                            type="text"
-                            value={tmpl.subject}
-                            onChange={e => setTemplates(prev => {
-                              const has = prev.find(t => t.type === type);
-                              if (has) return prev.map(t => t.type === type ? { ...t, subject: e.target.value } : t);
-                              return [...prev, { ...tmpl, subject: e.target.value }];
-                            })}
-                            placeholder="Email subject…"
-                            className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-                          />
-                        </div>
-                        {/* Body */}
-                        <div>
-                          <label className="text-xs text-slate-400 mb-1.5 block">Body</label>
-                          <textarea
-                            value={tmpl.bodyText}
-                            onChange={e => setTemplates(prev => {
-                              const has = prev.find(t => t.type === type);
-                              if (has) return prev.map(t => t.type === type ? { ...t, bodyText: e.target.value } : t);
-                              return [...prev, { ...tmpl, bodyText: e.target.value }];
-                            })}
-                            rows={8}
-                            className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none font-mono leading-relaxed"
-                          />
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {vars.map(v => (
-                              <span key={v} className="text-[10px] font-mono bg-white/5 border border-white/8 text-slate-400 px-1.5 py-0.5 rounded">{v}</span>
-                            ))}
-                          </div>
-                          <p className="text-[10px] text-slate-600 mt-1">Use the tags above as placeholders — they are replaced automatically when the email is sent.</p>
-                        </div>
-                        {/* Save */}
-                        <div className="flex items-center justify-between pt-1">
-                          {tmpl.updatedAt && <p className="text-[10px] text-slate-700">Last saved {timeAgo(tmpl.updatedAt)}</p>}
-                          <div className="ml-auto">
-                            <button
-                              onClick={() => saveTemplate(tmpl)}
-                              disabled={isSaving || !tmpl.subject.trim()}
-                              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-medium transition disabled:opacity-50"
-                            >
-                              {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                              {isSaving ? "Saving…" : "Save Template"}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
+        {view === "automated" && (() => {
+          const SYSTEM_CARDS: Record<string, { title: string; desc: string; vars: string[]; icon: any }> = {
+            welcome: { title: "Welcome Email", desc: "Sent to new users immediately after they sign up.", vars: ["{{displayName}}", "{{email}}"], icon: MailPlus },
+            password_reset: { title: "Password Reset Email", desc: "Sent when a user requests a password reset link.", vars: ["{{displayName}}", "{{email}}", "{{resetLink}}", "{{resetToken}}"], icon: KeyRound },
+          };
+          const isSystem = (type: string) => type in SYSTEM_CARDS;
+
+          const TemplateCard = ({ tmpl }: { tmpl: EmailTemplate }) => {
+            const sys = SYSTEM_CARDS[tmpl.type];
+            const title = sys?.title ?? (tmpl.label || tmpl.type);
+            const desc = sys?.desc ?? null;
+            const Icon = sys?.icon ?? Sparkles;
+            const vars: string[] = sys?.vars ?? (tmpl.vars ? JSON.parse(tmpl.vars) : []);
+            const isSaving = savingTemplate === tmpl.type;
+            const isDeleting = deletingTemplate === tmpl.type;
+
+            const updateField = (field: keyof EmailTemplate, value: any) =>
+              setTemplates(prev => prev.map(t => t.type === tmpl.type ? { ...t, [field]: value } : t));
+
+            return (
+              <div className="bg-[#111] border border-white/5 rounded-xl overflow-hidden">
+                <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className={`w-7 h-7 rounded-lg flex-shrink-0 flex items-center justify-center ${sys ? "bg-pink-900/30" : "bg-indigo-900/30"}`}>
+                      <Icon className={`w-3.5 h-3.5 ${sys ? "text-pink-400" : "text-indigo-400"}`} />
                     </div>
-                  );
-                })
-              )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-white truncate">{title}</p>
+                        {!sys && (
+                          <span className="text-[9px] font-mono bg-white/5 border border-white/8 text-slate-500 px-1.5 py-0.5 rounded flex-shrink-0">{tmpl.type}</span>
+                        )}
+                      </div>
+                      {desc && <p className="text-[11px] text-slate-500">{desc}</p>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 flex-shrink-0 ml-3">
+                    {!sys && (
+                      <button
+                        onClick={() => deleteTemplate(tmpl.type)}
+                        disabled={isDeleting}
+                        className="p-1.5 rounded-lg hover:bg-red-900/30 text-slate-600 hover:text-red-400 transition"
+                        title="Delete template"
+                      >
+                        {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <span className="text-xs text-slate-500">{tmpl.isEnabled ? "Enabled" : "Disabled"}</span>
+                      <div
+                        onClick={() => updateField("isEnabled", !tmpl.isEnabled)}
+                        className={`relative w-9 h-5 rounded-full transition cursor-pointer ${tmpl.isEnabled ? "bg-emerald-500" : "bg-white/15"}`}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${tmpl.isEnabled ? "translate-x-4" : ""}`} />
+                      </div>
+                    </label>
+                  </div>
+                </div>
+                <div className="p-5 space-y-4">
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5">
+                      <Mail className="w-3 h-3" /> Send From Mailbox
+                    </label>
+                    {mailboxes.length === 0 ? (
+                      <p className="text-xs text-slate-600 py-2">No mailboxes available — <button onClick={() => setShowCreate(true)} className="text-pink-500 hover:text-pink-400">create one first</button></p>
+                    ) : (
+                      <select
+                        value={tmpl.mailboxId ?? ""}
+                        onChange={e => updateField("mailboxId", e.target.value || null)}
+                        className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
+                      >
+                        <option value="">— Select a mailbox —</option>
+                        {mailboxes.map(mb => <option key={mb.id} value={mb.id}>{mb.name} &lt;{mb.address}&gt;</option>)}
+                      </select>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1.5 block">Subject</label>
+                    <input
+                      type="text"
+                      value={tmpl.subject}
+                      onChange={e => updateField("subject", e.target.value)}
+                      placeholder="Email subject…"
+                      className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-400 mb-1.5 block">Body</label>
+                    <textarea
+                      value={tmpl.bodyText}
+                      onChange={e => updateField("bodyText", e.target.value)}
+                      rows={8}
+                      className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none font-mono leading-relaxed"
+                    />
+                    {vars.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {vars.map(v => (
+                          <span key={v} className="text-[10px] font-mono bg-white/5 border border-white/8 text-slate-400 px-1.5 py-0.5 rounded">{v}</span>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-[10px] text-slate-600 mt-1">Use the tags above as placeholders — they are replaced automatically when the email is sent.</p>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    {tmpl.updatedAt && <p className="text-[10px] text-slate-700">Last saved {timeAgo(tmpl.updatedAt)}</p>}
+                    <div className="ml-auto">
+                      <button
+                        onClick={() => saveTemplate(tmpl)}
+                        disabled={isSaving || !tmpl.subject.trim()}
+                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-medium transition disabled:opacity-50"
+                      >
+                        {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                        {isSaving ? "Saving…" : "Save Template"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex items-center gap-2 px-6 py-4 border-b border-white/5 flex-shrink-0">
+                <Sparkles className="w-4 h-4 text-pink-400" />
+                <h2 className="text-sm font-semibold text-white">Automated Emails</h2>
+                <span className="text-xs text-slate-500 bg-white/5 px-2 py-0.5 rounded-full ml-1">system-triggered</span>
+                <div className="ml-auto">
+                  <button
+                    onClick={() => setShowNewTemplate(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/8 border border-white/8 text-slate-300 text-xs font-medium transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> New Template
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                <p className="text-xs text-slate-500">Configure automated emails sent by the system. Each template can be sent from any mailbox with fully customizable subject and body.</p>
+                {loadingTemplates ? (
+                  <div className="flex justify-center pt-12"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>
+                ) : (
+                  <>
+                    <div className="space-y-6">
+                      {templates.filter(t => isSystem(t.type)).map(tmpl => <TemplateCard key={tmpl.type} tmpl={tmpl} />)}
+                    </div>
+                    {templates.filter(t => !isSystem(t.type)).length > 0 && (
+                      <>
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 h-px bg-white/5" />
+                          <span className="text-[10px] text-slate-600 uppercase tracking-wider">Custom Templates</span>
+                          <div className="flex-1 h-px bg-white/5" />
+                        </div>
+                        <div className="space-y-6">
+                          {templates.filter(t => !isSystem(t.type)).map(tmpl => <TemplateCard key={tmpl.type} tmpl={tmpl} />)}
+                        </div>
+                      </>
+                    )}
+                    {templates.length === 0 && !loadingTemplates && (
+                      <div className="text-center pt-12">
+                        <Sparkles className="w-8 h-8 text-slate-700 mx-auto mb-3" />
+                        <p className="text-sm text-slate-600">No templates yet</p>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* === NEW TEMPLATE MODAL === */}
+        {showNewTemplate && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowNewTemplate(false)}>
+            <div className="bg-[#111] border border-white/10 rounded-2xl w-full max-w-md mx-4 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-indigo-400" />
+                  <p className="text-sm font-semibold text-white">New Automated Email Template</p>
+                </div>
+                <button onClick={() => setShowNewTemplate(false)} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
+              </div>
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Template Name <span className="text-red-400">*</span></label>
+                  <input
+                    type="text"
+                    value={newTmplLabel}
+                    onChange={e => {
+                      setNewTmplLabel(e.target.value);
+                      if (!newTmplType || newTmplType === newTmplLabel.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, ""))
+                        setNewTmplType(e.target.value.toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, ""));
+                    }}
+                    placeholder="Order Confirmation"
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-indigo-500/50"
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Trigger ID <span className="text-red-400">*</span></label>
+                  <input
+                    type="text"
+                    value={newTmplType}
+                    onChange={e => setNewTmplType(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+                    placeholder="order_confirmation"
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500/50"
+                  />
+                  <p className="text-[10px] text-slate-600 mt-1">Used in code to trigger this email: <code className="text-slate-500">sendAutomatedEmail("{newTmplType || "id"}", …)</code></p>
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1.5 block">Placeholder Variables <span className="text-slate-600">(optional, comma-separated)</span></label>
+                  <input
+                    type="text"
+                    value={newTmplVarsInput}
+                    onChange={e => setNewTmplVarsInput(e.target.value)}
+                    placeholder="orderId, total, customerName"
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500/50"
+                  />
+                  {newTmplVarsInput.trim() && (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {newTmplVarsInput.split(",").map(v => v.trim()).filter(Boolean).map(v => (
+                        <span key={v} className="text-[10px] font-mono bg-white/5 border border-white/8 text-slate-400 px-1.5 py-0.5 rounded">{"{{" + v + "}}"}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 px-5 pb-5">
+                <button onClick={() => setShowNewTemplate(false)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
+                <button
+                  onClick={createTemplate}
+                  disabled={newTmplSaving || !newTmplLabel.trim() || !newTmplType.trim()}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition disabled:opacity-50"
+                >
+                  {newTmplSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                  {newTmplSaving ? "Creating…" : "Create Template"}
+                </button>
+              </div>
             </div>
           </div>
         )}

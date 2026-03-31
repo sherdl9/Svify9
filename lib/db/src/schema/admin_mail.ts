@@ -31,6 +31,8 @@ export const adminMailTable = sqliteTable("admin_mail", {
 export const emailTemplatesTable = sqliteTable("email_templates", {
   id: text("id").primaryKey(),
   type: text("type").notNull().unique(),
+  label: text("label"),
+  vars: text("vars"),
   mailboxId: text("mailbox_id"),
   subject: text("subject").notNull().default(""),
   bodyText: text("body_text").notNull().default(""),

@@ -238,20 +238,43 @@ If you didn't request this, you can safely ignore this email.
   },
 };
 
+const SYSTEM_TYPES = ["welcome", "password_reset"] as const;
+
 // GET /api/admin/mail/templates
 router.get("/admin/mail/templates", requireAdmin, async (req, res) => {
   try {
     const rows = await db.select().from(emailTemplatesTable);
-    const types = ["welcome", "password_reset"];
-    const result = types.map(type => {
+    // System templates: return saved row or default stub
+    const systemResults = SYSTEM_TYPES.map(type => {
       const row = rows.find(r => r.type === type);
       const defaults = TEMPLATE_DEFAULTS[type];
-      return row ?? {
-        id: null, type, mailboxId: null, isEnabled: false,
-        subject: defaults.subject, bodyText: defaults.bodyText, updatedAt: null,
-      };
+      return row ?? { id: null, type, label: null, vars: null, mailboxId: null, isEnabled: false, subject: defaults.subject, bodyText: defaults.bodyText, updatedAt: null };
     });
-    res.json(result);
+    // Custom templates: everything else in the DB
+    const customResults = rows.filter(r => !(SYSTEM_TYPES as readonly string[]).includes(r.type));
+    res.json([...systemResults, ...customResults]);
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
+// POST /api/admin/mail/templates
+router.post("/admin/mail/templates", requireAdmin, async (req, res) => {
+  try {
+    const { type, label, vars, mailboxId, subject, bodyText, isEnabled } = req.body;
+    if (!type?.trim()) return res.status(400).json({ error: "Template ID is required" });
+    const slug = type.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    if (!slug) return res.status(400).json({ error: "Template ID must contain valid characters" });
+    if ((SYSTEM_TYPES as readonly string[]).includes(slug)) return res.status(409).json({ error: "Cannot create a template with a reserved ID" });
+    const existing = await db.select({ id: emailTemplatesTable.id }).from(emailTemplatesTable).where(eq(emailTemplatesTable.type, slug)).limit(1);
+    if (existing.length) return res.status(409).json({ error: "A template with this ID already exists" });
+    const [row] = await db.insert(emailTemplatesTable).values({
+      id: uuid(), type: slug,
+      label: label?.trim() || null,
+      vars: vars ? JSON.stringify(vars) : null,
+      mailboxId: mailboxId || null,
+      subject: subject ?? "", bodyText: bodyText ?? "",
+      isEnabled: !!isEnabled,
+    }).returning();
+    res.json(row);
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
@@ -259,16 +282,28 @@ router.get("/admin/mail/templates", requireAdmin, async (req, res) => {
 router.put("/admin/mail/templates/:type", requireAdmin, async (req, res) => {
   try {
     const { type } = req.params;
-    if (!["welcome", "password_reset"].includes(type)) return res.status(400).json({ error: "Invalid template type" });
-    const { mailboxId, subject, bodyText, isEnabled } = req.body;
+    const { mailboxId, subject, bodyText, isEnabled, label, vars } = req.body;
     const existing = await db.select({ id: emailTemplatesTable.id }).from(emailTemplatesTable).where(eq(emailTemplatesTable.type, type)).limit(1);
+    const updates: any = { mailboxId: mailboxId || null, subject, bodyText, isEnabled: !!isEnabled, updatedAt: new Date() };
+    if (label !== undefined) updates.label = label?.trim() || null;
+    if (vars !== undefined) updates.vars = vars ? JSON.stringify(vars) : null;
     if (existing.length) {
-      await db.update(emailTemplatesTable).set({ mailboxId: mailboxId || null, subject, bodyText, isEnabled: !!isEnabled, updatedAt: new Date() }).where(eq(emailTemplatesTable.type, type));
+      await db.update(emailTemplatesTable).set(updates).where(eq(emailTemplatesTable.type, type));
     } else {
-      await db.insert(emailTemplatesTable).values({ id: uuid(), type, mailboxId: mailboxId || null, subject, bodyText, isEnabled: !!isEnabled });
+      await db.insert(emailTemplatesTable).values({ id: uuid(), type, ...updates });
     }
     const [row] = await db.select().from(emailTemplatesTable).where(eq(emailTemplatesTable.type, type)).limit(1);
     res.json(row);
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
+// DELETE /api/admin/mail/templates/:type
+router.delete("/admin/mail/templates/:type", requireAdmin, async (req, res) => {
+  try {
+    const { type } = req.params;
+    if ((SYSTEM_TYPES as readonly string[]).includes(type)) return res.status(400).json({ error: "System templates cannot be deleted" });
+    await db.delete(emailTemplatesTable).where(eq(emailTemplatesTable.type, type));
+    res.json({ ok: true });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
