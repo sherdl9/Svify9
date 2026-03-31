@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable, recentlyPlayedTable, playlistsTable, friendshipsTable } from "@workspace/db";
+import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable, adminAccountsTable, recentlyPlayedTable, playlistsTable, friendshipsTable } from "@workspace/db";
 import { eq, desc, like, or, count, sql, and, inArray } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
 import { readFileSync, writeFileSync } from "fs";
@@ -13,14 +13,19 @@ const router: IRouter = Router();
 const SQL_PATH = resolve(process.cwd(), "../../svify.sql");
 const DB_PATH = process.env.SQLITE_PATH || resolve(process.cwd(), "../../svify.db");
 
-async function writeAdminLog(action: string, targetUserId: string | null, details: object, ip: string) {
+async function writeAdminLog(action: string, targetUserId: string | null, details: object, ip: string, adminId?: string) {
   await db.insert(adminLogTable).values({
+    adminId: adminId ?? null,
     action,
     targetUserId: targetUserId ?? undefined,
     details: JSON.stringify(details),
     ipAddress: ip,
     createdAt: new Date(),
   });
+}
+
+function getAdminId(req: any): string | undefined {
+  return req.adminUser?.id;
 }
 
 function getIp(req: any): string {
@@ -59,7 +64,7 @@ router.post("/admin/users", requireAdmin, async (req, res) => {
       createdAt: new Date(),
     });
 
-    await writeAdminLog("create_user", id, { email, displayName, role }, getIp(req));
+    await writeAdminLog("create_user", id, { email, displayName, role }, getIp(req), getAdminId(req));
     const [newUser] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
     const { passwordHash: ph, resetToken, ...safeUser } = newUser;
     res.status(201).json(safeUser);
@@ -154,7 +159,19 @@ router.get("/admin/users/:id/activity", requireAdmin, async (req, res) => {
       .orderBy(desc(recentlyPlayedTable.playedAt))
       .limit(20);
 
-    const adminLog = await db.select().from(adminLogTable)
+    const adminLog = await db
+      .select({
+        id: adminLogTable.id,
+        adminId: adminLogTable.adminId,
+        action: adminLogTable.action,
+        targetUserId: adminLogTable.targetUserId,
+        details: adminLogTable.details,
+        ipAddress: adminLogTable.ipAddress,
+        createdAt: adminLogTable.createdAt,
+        adminUsername: adminAccountsTable.username,
+      })
+      .from(adminLogTable)
+      .leftJoin(adminAccountsTable, eq(adminLogTable.adminId, adminAccountsTable.id))
       .where(eq(adminLogTable.targetUserId, userId))
       .orderBy(desc(adminLogTable.createdAt))
       .limit(30);
@@ -311,7 +328,7 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
     }
 
     await db.update(usersTable).set(updates).where(eq(usersTable.id, id));
-    await writeAdminLog("update_user", id, changes, getIp(req));
+    await writeAdminLog("update_user", id, changes, getIp(req), getAdminId(req));
 
     const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
     const { passwordHash, resetToken, ...safeUser } = updated;
@@ -331,7 +348,7 @@ router.delete("/admin/users/:id", requireAdmin, async (req, res) => {
 
     await db.delete(sessionsTable).where(eq(sessionsTable.userId, id));
     await db.delete(usersTable).where(eq(usersTable.id, id));
-    await writeAdminLog("delete_user", id, { displayName: user.displayName, email: user.email }, getIp(req));
+    await writeAdminLog("delete_user", id, { displayName: user.displayName, email: user.email }, getIp(req), getAdminId(req));
 
     res.json({ ok: true });
   } catch (err) {
@@ -344,7 +361,7 @@ router.delete("/admin/users/:id/sessions", requireAdmin, async (req, res) => {
   try {
     const uid = req.params.id as string;
     await db.delete(sessionsTable).where(eq(sessionsTable.userId, uid));
-    await writeAdminLog("revoke_sessions", uid, {}, getIp(req));
+    await writeAdminLog("revoke_sessions", uid, {}, getIp(req), getAdminId(req));
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -361,7 +378,7 @@ router.post("/admin/users/:id/warn", requireAdmin, async (req, res) => {
 
     const newCount = (user.warnCount || 0) + 1;
     await db.update(usersTable).set({ warnCount: newCount }).where(eq(usersTable.id, uid));
-    await writeAdminLog("warn_user", uid, { reason, warnCount: newCount }, getIp(req));
+    await writeAdminLog("warn_user", uid, { reason, warnCount: newCount }, getIp(req), getAdminId(req));
     res.json({ ok: true, warnCount: newCount });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -394,7 +411,7 @@ router.put("/admin/settings/:key", requireAdmin, async (req, res) => {
       .values({ key, value: String(value), updatedAt: new Date() })
       .onConflictDoUpdate({ target: appSettingsTable.key, set: { value: String(value), updatedAt: new Date() } });
 
-    await writeAdminLog("update_setting", null, { key, value }, getIp(req));
+    await writeAdminLog("update_setting", null, { key, value }, getIp(req), getAdminId(req));
     res.json({ ok: true, key, value: String(value) });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -407,7 +424,7 @@ router.post("/admin/settings/rotate-api-key", requireAdmin, async (req, res) => 
     const key = `sk_${crypto.randomBytes(24).toString("hex")}`;
     await db.insert(appSettingsTable).values({ key: "api_key", value: key, updatedAt: new Date() })
       .onConflictDoUpdate({ target: appSettingsTable.key, set: { value: key, updatedAt: new Date() } });
-    await writeAdminLog("rotate_api_key", null, {}, getIp(req));
+    await writeAdminLog("rotate_api_key", null, {}, getIp(req), getAdminId(req));
     res.json({ ok: true, key });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -420,7 +437,7 @@ router.post("/admin/settings/rotate-webhook-secret", requireAdmin, async (req, r
     const secret = `wh_${crypto.randomBytes(24).toString("hex")}`;
     await db.insert(appSettingsTable).values({ key: "webhook_secret", value: secret, updatedAt: new Date() })
       .onConflictDoUpdate({ target: appSettingsTable.key, set: { value: secret, updatedAt: new Date() } });
-    await writeAdminLog("rotate_webhook_secret", null, {}, getIp(req));
+    await writeAdminLog("rotate_webhook_secret", null, {}, getIp(req), getAdminId(req));
     res.json({ ok: true, secret });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -436,15 +453,26 @@ router.get("/admin/log", requireAdmin, async (req, res) => {
     const limit = Math.min(200, Number(req.query.limit) || 50);
     const offset = (page - 1) * limit;
 
-    const logs = await db
-      .select()
+    const rows = await db
+      .select({
+        id: adminLogTable.id,
+        adminId: adminLogTable.adminId,
+        action: adminLogTable.action,
+        targetUserId: adminLogTable.targetUserId,
+        details: adminLogTable.details,
+        ipAddress: adminLogTable.ipAddress,
+        createdAt: adminLogTable.createdAt,
+        adminUsername: adminAccountsTable.username,
+        adminDisplayName: adminAccountsTable.email,
+      })
       .from(adminLogTable)
+      .leftJoin(adminAccountsTable, eq(adminLogTable.adminId, adminAccountsTable.id))
       .orderBy(desc(adminLogTable.createdAt))
       .limit(limit)
       .offset(offset);
 
     const [{ total }] = await db.select({ total: count() }).from(adminLogTable);
-    res.json({ logs, total, page, limit });
+    res.json({ logs: rows, total, page, limit });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
   }
@@ -500,7 +528,7 @@ router.post("/admin/db/import", requireAdmin, async (req, res) => {
     sqliteDb.exec(sql);
     sqliteDb.close();
 
-    await writeAdminLog("db_import", null, { bytes: sql.length }, getIp(req));
+    await writeAdminLog("db_import", null, { bytes: sql.length }, getIp(req), getAdminId(req));
     res.json({ ok: true, bytes: sql.length });
   } catch (err: any) {
     req.log.error({ err }, "DB import error");
@@ -518,7 +546,7 @@ router.post("/admin/db/vacuum", requireAdmin, async (req, res) => {
     sqliteDb.exec("ANALYZE");
     const after = sqliteDb.pragma("page_count", { simple: true }) as number * (sqliteDb.pragma("page_size", { simple: true }) as number);
     sqliteDb.close();
-    await writeAdminLog("db_vacuum", null, { bytesBefore: before, bytesAfter: after }, getIp(req));
+    await writeAdminLog("db_vacuum", null, { bytesBefore: before, bytesAfter: after }, getIp(req), getAdminId(req));
     res.json({ ok: true, bytesBefore: before, bytesAfter: after });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

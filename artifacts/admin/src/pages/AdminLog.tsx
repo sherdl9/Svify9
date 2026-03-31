@@ -1,10 +1,12 @@
 import { useEffect, useState, useCallback } from "react";
 import { getAdminLog } from "@/lib/api";
-import { ChevronLeft, ChevronRight, RefreshCw, ScrollText } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, ScrollText, ShieldCheck } from "lucide-react";
 
 interface LogEntry {
   id: number;
   action: string;
+  adminId: string | null;
+  adminUsername: string | null;
   targetUserId: string | null;
   details: string;
   ipAddress: string | null;
@@ -82,6 +84,7 @@ export default function AdminLog() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/5 text-xs text-slate-500 uppercase tracking-wide">
+                  <th className="text-left px-4 py-3">Admin</th>
                   <th className="text-left px-4 py-3">Time</th>
                   <th className="text-left px-4 py-3">Action</th>
                   <th className="text-left px-4 py-3 hidden md:table-cell">Target</th>
@@ -92,6 +95,16 @@ export default function AdminLog() {
               <tbody>
                 {logs.map(log => (
                   <tr key={log.id} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
+                    <td className="px-4 py-3">
+                      {log.adminUsername ? (
+                        <div className="flex items-center gap-1.5">
+                          <ShieldCheck className="w-3 h-3 text-indigo-400 flex-shrink-0" />
+                          <span className="text-xs font-medium text-indigo-300">{log.adminUsername}</span>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-600">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
                       {log.createdAt ? new Date(log.createdAt).toLocaleString() : "—"}
                     </td>

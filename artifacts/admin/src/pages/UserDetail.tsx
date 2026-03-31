@@ -773,7 +773,12 @@ export default function UserDetail() {
                                 {Object.entries(details).map(([k, v]) => `${k}: ${v}`).join(" · ")}
                               </p>
                             )}
-                            <div className="flex items-center gap-3 mt-0.5">
+                            <div className="flex items-center gap-3 mt-0.5 flex-wrap">
+                              {entry.adminUsername && (
+                                <span className="flex items-center gap-1 text-xs text-indigo-400 font-medium">
+                                  <Shield className="w-3 h-3" />{entry.adminUsername}
+                                </span>
+                              )}
                               {entry.ipAddress && <span className="text-xs text-slate-600 font-mono">{entry.ipAddress}</span>}
                               <span className="text-xs text-slate-600">{timeAgo(entry.createdAt)}</span>
                             </div>
