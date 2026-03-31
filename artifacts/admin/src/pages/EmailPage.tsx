@@ -128,6 +128,9 @@ export default function EmailPage() {
   // Auto-detected domain
   const [detectedDomain, setDetectedDomain] = useState<string>("");
 
+  // SMTP status
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
+
   // Create mailbox modal
   const [showCreate, setShowCreate] = useState(false);
   const [cName, setCName] = useState("");
@@ -197,6 +200,9 @@ export default function EmailPage() {
   useEffect(() => {
     loadMailboxes();
     apiJSON(`${API}/domain`).then((d: { domain: string }) => setDetectedDomain(d.domain)).catch(() => {});
+    apiJSON(`${API}/smtp/status`)
+      .then((d: { configured: boolean }) => setSmtpConfigured(d.configured))
+      .catch(() => setSmtpConfigured(false));
   }, []);
   useEffect(() => { if (view !== "mailboxes") loadMessages(); }, [selectedMailboxId, folder]);
 
@@ -247,11 +253,28 @@ export default function EmailPage() {
     }
     setSending(true);
     try {
-      const r = await apiJSON(`${API}/send`, {
+      const res = await apiFetch(`${API}/send`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mailboxId: selectedMailboxId, subject: compSubject, bodyText: compBody, recipientType: compRecipType, customEmails: compCustomEmails, specificUserIds: compSpecificUsers }),
       });
-      flash(`Sent to ${r.recipientCount} recipient${r.recipientCount !== 1 ? "s" : ""}`);
+      const data = await res.json();
+
+      if (data.smtpMissing) {
+        // Email saved as draft — guide user to configure SMTP
+        setSmtpConfigured(false);
+        setView("list"); setFolder("drafts"); loadMessages();
+        flash("SMTP is not configured — email saved as Draft. Go to Config → Email (SMTP) to set up your mail server.", "error");
+        return;
+      }
+
+      if (!res.ok) {
+        flash(data.error || `HTTP ${res.status}`, "error");
+        return;
+      }
+
+      flash(`Sent to ${data.recipientCount} recipient${data.recipientCount !== 1 ? "s" : ""}`);
+      setSmtpConfigured(true);
       setCompSubject(""); setCompBody(""); setCompCustomEmails(""); setCompSpecificUsers([]);
       setView("list"); setFolder("sent"); loadMessages();
     } catch (e: any) { flash(e.message, "error"); }
@@ -390,7 +413,27 @@ export default function EmailPage() {
   const toList: string[] = selectedMessage ? JSON.parse(selectedMessage.toAddresses || "[]") : [];
 
   return (
-    <div className="flex h-[calc(100vh-80px)] -m-4 md:-m-6 overflow-hidden">
+    <div className="flex flex-col h-[calc(100vh-80px)] -m-4 md:-m-6 overflow-hidden">
+
+      {/* ── SMTP warning banner ── */}
+      {smtpConfigured === false && (
+        <div className="flex-shrink-0 flex items-center gap-3 px-5 py-2.5 bg-amber-950/60 border-b border-amber-500/25 text-amber-300 text-xs">
+          <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 text-amber-400" />
+          <span className="flex-1">
+            <strong className="text-amber-200">SMTP is not configured.</strong>{" "}
+            Emails cannot be delivered until you add your mail server credentials.
+            Sent emails are saved as Drafts instead.
+          </span>
+          <a
+            href="/admin/config"
+            className="flex-shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-200 font-medium transition"
+          >
+            Configure SMTP →
+          </a>
+        </div>
+      )}
+
+      <div className="flex flex-1 overflow-hidden">
 
       {/* ── Sidebar ── */}
       <div className="w-52 flex-shrink-0 bg-[#111] border-r border-white/5 flex flex-col">
@@ -860,6 +903,17 @@ export default function EmailPage() {
               <button onClick={() => setView("list")} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
             </div>
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {smtpConfigured === false && (
+                <div className="flex items-start gap-3 px-4 py-3 rounded-xl bg-amber-950/50 border border-amber-500/25 text-xs text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-amber-400" />
+                  <div className="flex-1">
+                    <p className="font-semibold text-amber-200 mb-0.5">SMTP not configured — email will not be delivered</p>
+                    <p className="text-amber-400/80">Your message will be saved as a Draft instead of sent.{" "}
+                      <a href="/admin/config" className="underline hover:text-amber-200 transition">Configure SMTP in Config settings</a> to enable real email delivery.
+                    </p>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><Mail className="w-3 h-3" /> From Mailbox</label>
                 <select value={selectedMailboxId ?? ""} onChange={e => setSelectedMailboxId(e.target.value)}
@@ -1000,6 +1054,7 @@ export default function EmailPage() {
           </div>
         )}
       </div>
+      </div>{/* end flex-1 overflow-hidden row */}
 
       {/* ═══════════════════════════════════════════
           MODALS
