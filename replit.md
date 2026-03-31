@@ -1,5 +1,10 @@
 # Workspace
 
+## AI Integration
+- **OpenAI**: Provisioned via Replit AI Integrations (env vars: `AI_INTEGRATIONS_OPENAI_BASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`)
+- Used for: Svify Agent chat on the Interface page (code edits, questions)
+- Model: `gpt-5.2` via `@workspace/integrations-openai-ai-server`
+
 ## Overview
 
 pnpm workspace monorepo using TypeScript. Contains Svify — a Spotify clone music streaming platform.

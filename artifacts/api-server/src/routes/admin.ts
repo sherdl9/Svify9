@@ -4,9 +4,10 @@ import crypto from "crypto";
 import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable, adminAccountsTable, recentlyPlayedTable, playlistsTable, friendshipsTable } from "@workspace/db";
 import { eq, desc, like, or, count, sql, and, inArray } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
-import { readFileSync, writeFileSync } from "fs";
-import { resolve } from "path";
+import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "fs";
+import { resolve, relative, join, extname } from "path";
 import { execSync } from "child_process";
+import { openai } from "@workspace/integrations-openai-ai-server";
 
 const router: IRouter = Router();
 
@@ -656,6 +657,132 @@ router.get("/admin/users/:id/friends", requireAdmin, async (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// ── File Operations ─────────────────────────────────────────────────────────
+
+const SVIFY_ROOT = resolve(process.cwd(), "../../artifacts/svify");
+const ALLOWED_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".css", ".json", ".md", ".html", ".svg"]);
+
+function buildFileTree(dir: string, base: string): any[] {
+  let entries: any[] = [];
+  try {
+    const items = readdirSync(dir);
+    for (const item of items) {
+      if (item.startsWith(".") || item === "node_modules" || item === "dist") continue;
+      const full = join(dir, item);
+      const rel = relative(base, full);
+      const st = statSync(full);
+      if (st.isDirectory()) {
+        const children = buildFileTree(full, base);
+        if (children.length > 0) entries.push({ name: item, path: rel, type: "dir", children });
+      } else if (ALLOWED_EXTS.has(extname(item))) {
+        entries.push({ name: item, path: rel, type: "file" });
+      }
+    }
+  } catch {}
+  return entries.sort((a, b) => {
+    if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+router.get("/admin/files", requireAdmin, (_req, res) => {
+  try {
+    const srcDir = join(SVIFY_ROOT, "src");
+    const tree = buildFileTree(srcDir, SVIFY_ROOT);
+    res.json({ tree, root: "src" });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to list files" });
+  }
+});
+
+router.get("/admin/files/content", requireAdmin, (req, res) => {
+  try {
+    const filePath = req.query.path as string;
+    if (!filePath) return res.status(400).json({ error: "Missing path" });
+    const full = resolve(SVIFY_ROOT, filePath);
+    if (!full.startsWith(SVIFY_ROOT)) return res.status(403).json({ error: "Forbidden" });
+    if (!existsSync(full)) return res.status(404).json({ error: "Not found" });
+    const content = readFileSync(full, "utf-8");
+    res.json({ content, path: filePath });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to read file" });
+  }
+});
+
+router.post("/admin/files/write", requireAdmin, (req, res) => {
+  try {
+    const { path: filePath, content } = req.body as { path: string; content: string };
+    if (!filePath || content === undefined) return res.status(400).json({ error: "Missing path or content" });
+    const full = resolve(SVIFY_ROOT, filePath);
+    if (!full.startsWith(SVIFY_ROOT)) return res.status(403).json({ error: "Forbidden" });
+    writeFileSync(full, content, "utf-8");
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to write file" });
+  }
+});
+
+// ── AI Chat Agent ────────────────────────────────────────────────────────────
+
+router.post("/admin/ai/chat", requireAdmin, async (req, res) => {
+  try {
+    const { messages, fileContext } = req.body as {
+      messages: { role: "user" | "assistant" | "system"; content: string }[];
+      fileContext?: { path: string; content: string };
+    };
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    const systemMsg = fileContext
+      ? `You are Svify Agent — an AI assistant embedded inside the Svify admin panel that helps developers modify the Svify music streaming app's source code.
+
+You have access to the following file:
+File: ${fileContext.path}
+
+\`\`\`
+${fileContext.content.slice(0, 8000)}
+\`\`\`
+
+When making code changes:
+1. Return the COMPLETE updated file content (not a diff) inside a code block like:
+\`\`\`tsx
+// updated file content here
+\`\`\`
+2. Briefly explain what you changed and why.
+3. Be precise and make minimal changes to accomplish the task.`
+      : `You are Svify Agent — an AI assistant embedded inside the Svify admin panel. You help developers understand and modify the Svify music streaming app. You can read and write source files. Ask the user to select a file from the File Library if you need to make code changes.`;
+
+    const chatMessages = [
+      { role: "system" as const, content: systemMsg },
+      ...messages,
+    ];
+
+    const stream = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      max_completion_tokens: 8192,
+      messages: chatMessages,
+      stream: true,
+    });
+
+    let fullResponse = "";
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        fullResponse += content;
+        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      }
+    }
+
+    res.write(`data: ${JSON.stringify({ done: true, fullResponse })}\n\n`);
+    res.end();
+  } catch (err: any) {
+    res.write(`data: ${JSON.stringify({ error: err.message ?? "AI error" })}\n\n`);
+    res.end();
   }
 });
 

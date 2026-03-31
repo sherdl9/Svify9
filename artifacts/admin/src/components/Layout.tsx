@@ -137,7 +137,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <span className="text-sm font-semibold text-white">Svify Admin</span>
           </div>
         </header>
-        <main className="flex-1 p-4 md:p-6 overflow-auto" onClick={() => setProfileOpen(false)}>
+        <main className={`flex-1 overflow-auto ${location === "/interface" ? "p-0 overflow-hidden flex flex-col" : "p-4 md:p-6"}`} onClick={() => setProfileOpen(false)}>
           {children}
         </main>
       </div>
