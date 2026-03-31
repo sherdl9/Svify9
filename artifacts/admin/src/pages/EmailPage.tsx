@@ -741,7 +741,7 @@ export default function EmailPage() {
             </div>
             <div className="flex justify-end gap-2 px-5 pb-5">
               <button onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
-              <button onClick={handleCreateMailbox} disabled={creating || !cName.trim() || !cAddress.trim()}
+              <button onClick={handleCreateMailbox} disabled={creating || !cName.trim() || !cLocal.trim()}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-medium transition disabled:opacity-50">
                 {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Create
               </button>
