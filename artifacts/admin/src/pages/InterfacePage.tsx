@@ -887,27 +887,6 @@ export default function InterfacePage() {
                 </div>
               </div>
 
-              {/* ── Project quick-jump ── */}
-              <div className="flex items-center px-2 pb-2 gap-0.5 flex-shrink-0">
-                {PROJECT_ROOTS.map(r => {
-                  const isActive = treeRoot === r.path;
-                  return (
-                    <button key={r.path} onClick={async () => {
-                      await changeRoot(r.path);
-                      if (r.previewApp) {
-                        setPreviewApp(r.previewApp);
-                        if (previewIframeRef.current) {
-                          previewIframeRef.current.src = r.previewApp === "svify" ? svifyUrl : adminUrl;
-                        }
-                      }
-                    }}
-                      className={`flex-1 text-center text-[11px] font-medium py-0.5 rounded-md transition-all ${isActive ? `${r.color} bg-white/8` : "text-[#555] hover:text-[#888] hover:bg-white/4"}`}>
-                      {r.label}
-                    </button>
-                  );
-                })}
-              </div>
-
               {/* ── Inline notifications ── */}
               {fmMsg && (
                 <div className={`mx-2 mb-1.5 px-2.5 py-1.5 rounded-lg text-[12px] flex items-center gap-1.5 flex-shrink-0 ${fmMsg.type === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" : "bg-red-500/10 text-red-400 border border-red-500/20"}`}>
