@@ -431,7 +431,7 @@ function InviteFriendsSection({ jamId }: { jamId: string }) {
               <Avatar url={f.avatarUrl} name={f.displayName || f.username} />
               <div className="flex-1 min-w-0">
                 <button
-                  onClick={() => navigate(`/user/${f.id}`)}
+                  onClick={() => navigate(`/${encodeURIComponent(f.username)}`)}
                   className="text-sm font-semibold truncate hover:underline text-left w-full"
                 >
                   {f.displayName || f.username}

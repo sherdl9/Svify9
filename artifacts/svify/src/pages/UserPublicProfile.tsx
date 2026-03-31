@@ -5,7 +5,7 @@ import {
   UserPlus, UserMinus, UserCheck, Loader2, Calendar, Clock, X, Share2, Check,
 } from "lucide-react";
 import {
-  useUserProfile,
+  useUserProfileByUsername,
   useSendFriendRequest,
   useRemoveFriend,
   useCancelFriendRequest,
@@ -43,12 +43,12 @@ function timeAgo(dateStr: string): string {
 }
 
 export default function UserPublicProfile() {
-  const { id } = useParams<{ id: string }>();
+  const { username } = useParams<{ username: string }>();
   const [, navigate] = useLocation();
   const { user } = useAuthStore();
   const myId = user?.id;
 
-  const { data, loading, error, refresh } = useUserProfile(id ?? null);
+  const { data, loading, error, refresh } = useUserProfileByUsername(username ?? null);
   const { send, loading: sending } = useSendFriendRequest();
   const removeFriend = useRemoveFriend();
   const cancelRequest = useCancelFriendRequest();
@@ -56,11 +56,12 @@ export default function UserPublicProfile() {
   const [copied, setCopied] = useState(false);
 
   const profile = data?.profile;
+  const profileId = profile?.id ?? null;
   const friendshipStatus = data?.friendshipStatus ?? "none";
   const friendshipId = data?.friendshipId ?? null;
   const playlists = data?.playlists ?? [];
 
-  const isOwnProfile = myId && id && myId === id;
+  const isOwnProfile = myId && profileId && myId === profileId;
   const displayName = profile?.displayName || profile?.username || "Unknown";
 
   const age = profile?.birthdate ? calcAge(profile.birthdate) : null;
@@ -76,17 +77,17 @@ export default function UserPublicProfile() {
   ].filter(s => !!s.href) : [];
 
   const handleAddFriend = async () => {
-    if (!id) return;
+    if (!profileId) return;
     setActionLoading(true);
-    await send(id);
+    await send(profileId);
     await refresh();
     setActionLoading(false);
   };
 
   const handleRemoveFriend = async () => {
-    if (!id) return;
+    if (!profileId) return;
     setActionLoading(true);
-    await removeFriend(id);
+    await removeFriend(profileId);
     await refresh();
     setActionLoading(false);
   };
@@ -258,7 +259,7 @@ export default function UserPublicProfile() {
                   </button>
                   <button
                     onClick={() => {
-                      const link = `${window.location.origin}/user/${id}`;
+                      const link = `${window.location.origin}/${profile?.username ?? username}`;
                       navigator.clipboard.writeText(link).then(() => {
                         setCopied(true);
                         setTimeout(() => setCopied(false), 2000);

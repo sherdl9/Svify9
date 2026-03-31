@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation, useParams } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,6 +25,33 @@ import UserPublicProfile from "./pages/UserPublicProfile";
 import Recents from "./pages/Recents";
 import ListeningStats from "./pages/ListeningStats";
 import NotFound from "@/pages/not-found";
+
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// Redirect /user/:id → /:username for backward compatibility
+function UserLegacyRedirect() {
+  const { id } = useParams<{ id: string }>();
+  const [, navigate] = useLocation();
+  const { user } = useAuthStore();
+
+  useEffect(() => {
+    if (!id) return;
+    fetch(`${BASE}/users/${id}/profile`, {
+      headers: { "x-user-id": user?.id ?? "" },
+    })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.profile?.username) {
+          navigate(`/${encodeURIComponent(data.profile.username)}`, { replace: true });
+        } else {
+          navigate("/", { replace: true });
+        }
+      })
+      .catch(() => navigate("/", { replace: true }));
+  }, [id]);
+
+  return null;
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -78,13 +105,16 @@ function ProtectedApp() {
           <ProtectedRoute component={Profile} requireProfileSetup />
         </Route>
         <Route path="/user/:id">
-          <ProtectedRoute component={UserPublicProfile} requireProfileSetup />
+          <ProtectedRoute component={UserLegacyRedirect} requireProfileSetup />
         </Route>
         <Route path="/recents">
           <ProtectedRoute component={Recents} requireProfileSetup />
         </Route>
         <Route path="/listening-stats">
           <ProtectedRoute component={ListeningStats} requireProfileSetup />
+        </Route>
+        <Route path="/:username">
+          <ProtectedRoute component={UserPublicProfile} requireProfileSetup />
         </Route>
         <Route component={NotFound} />
       </Switch>

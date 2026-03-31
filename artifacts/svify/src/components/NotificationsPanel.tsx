@@ -86,7 +86,7 @@ export default function NotificationsPanel({ open, onClose, anchorRef }: Props) 
                   <Avatar url={req.requester?.avatarUrl} name={req.requester?.displayName || "?"} />
                   <div className="flex-1 min-w-0">
                     <button
-                      onClick={() => { navigate(`/user/${req.requester?.id}`); onClose(); }}
+                      onClick={() => { req.requester?.username && navigate(`/${encodeURIComponent(req.requester.username)}`); onClose(); }}
                       className="text-sm font-semibold truncate hover:underline text-left w-full"
                     >
                       {req.requester?.displayName || req.requester?.username}

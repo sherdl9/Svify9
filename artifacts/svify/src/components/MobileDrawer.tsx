@@ -66,7 +66,7 @@ export default function MobileDrawer({ open, onClose }: MobileDrawerProps) {
                 {profile?.displayName || user?.displayName || "My Account"}
               </p>
               <button
-                onClick={() => user?.id && go(`/user/${user.id}`)}
+                onClick={() => user?.username && go(`/${user.username}`)}
                 className="text-sm text-[#B3B3B3] hover:text-white transition"
               >
                 View profile

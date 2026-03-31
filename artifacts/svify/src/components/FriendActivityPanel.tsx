@@ -30,12 +30,12 @@ function FriendRow({
 }: {
   friend: FriendUser;
   onJoinJam: (jamId: string) => void;
-  onViewProfile: (userId: string) => void;
+  onViewProfile: (username: string) => void;
 }) {
   return (
     <div className="flex items-center gap-3 px-4 py-3 hover:bg-white/5 transition group rounded-lg">
       <button
-        onClick={() => onViewProfile(friend.id)}
+        onClick={() => onViewProfile(friend.username)}
         className="relative flex-shrink-0 focus:outline-none"
         title={`View ${friend.displayName || friend.username}'s profile`}
       >
@@ -48,7 +48,7 @@ function FriendRow({
 
       <div className="flex-1 min-w-0">
         <button
-          onClick={() => onViewProfile(friend.id)}
+          onClick={() => onViewProfile(friend.username)}
           className="text-sm font-semibold text-foreground truncate max-w-full hover:underline focus:outline-none text-left"
         >
           {friend.displayName || friend.username}
@@ -97,7 +97,7 @@ function AddFriendSection({
 }: {
   onAdded: () => void;
   friendIds: Set<string>;
-  onViewProfile: (userId: string) => void;
+  onViewProfile: (username: string) => void;
 }) {
   const [query, setQuery] = useState("");
   // Map of userId → friendshipId for sent-but-not-yet-accepted requests
@@ -163,7 +163,7 @@ function AddFriendSection({
         {results.map(u => (
           <div key={u.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 transition">
             <button
-              onClick={() => onViewProfile(u.id)}
+              onClick={() => onViewProfile(u.username)}
               className="focus:outline-none"
               title={`View ${u.displayName || u.username}'s profile`}
             >
@@ -171,7 +171,7 @@ function AddFriendSection({
             </button>
             <div className="flex-1 min-w-0">
               <button
-                onClick={() => onViewProfile(u.id)}
+                onClick={() => onViewProfile(u.username)}
                 className="text-sm font-semibold truncate max-w-full hover:underline focus:outline-none text-left block"
               >
                 {u.displayName || u.username}
@@ -228,9 +228,9 @@ export default function FriendActivityPanel({ open, onClose }: Props) {
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [jamLoading, setJamLoading] = useState(false);
 
-  const handleViewProfile = (userId: string) => {
+  const handleViewProfile = (username: string) => {
     onClose();
-    navigate(`/user/${userId}`);
+    navigate(`/${encodeURIComponent(username)}`);
   };
 
   const online = friends.filter(f => f.isOnline);

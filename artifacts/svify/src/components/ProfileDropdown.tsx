@@ -53,7 +53,7 @@ export default function ProfileDropdown({ onClose, triggerRef }: ProfileDropdown
           Recents
         </button>
         <button
-          onClick={() => user?.id && go(`/user/${user.id}`)}
+          onClick={() => user?.username && go(`/${user.username}`)}
           className="flex items-center gap-2.5 w-full px-4 py-2.5 text-sm text-white hover:bg-white/10 transition"
         >
           <User className="w-3.5 h-3.5 text-[#B3B3B3]" />

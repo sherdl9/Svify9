@@ -400,6 +400,34 @@ export function useUserProfile(targetId: string | null) {
   return { data, loading, error, refresh };
 }
 
+export function useUserProfileByUsername(username: string | null) {
+  const userId = useUserId();
+  const [data, setData] = useState<UserProfileData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!username) { setData(null); return; }
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await fetch(`${BASE}/users/by-username/${encodeURIComponent(username)}/profile`, {
+        headers: buildHeaders(userId),
+      });
+      if (r.ok) setData(await r.json());
+      else setError("Could not load profile");
+    } catch {
+      setError("Network error");
+    } finally {
+      setLoading(false);
+    }
+  }, [username, userId]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  return { data, loading, error, refresh };
+}
+
 // ── useCancelFriendRequest ────────────────────────────────────────────────────
 
 export function useCancelFriendRequest() {

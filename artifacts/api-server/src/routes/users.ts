@@ -283,6 +283,71 @@ router.post("/users/profile-sync", async (req, res) => {
   }
 });
 
+// GET /api/users/by-username/:username/profile — public profile looked up by username
+router.get("/users/by-username/:username/profile", async (req, res) => {
+  try {
+    const targetUsername = decodeURIComponent(req.params.username).toLowerCase();
+    const myId = req.headers["x-user-id"] as string | undefined;
+
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.username, targetUsername)).limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+    let friendshipStatus: "none" | "friends" | "pending_sent" | "pending_received" = "none";
+    let friendshipId: number | null = null;
+    if (myId && myId !== user.id) {
+      const [row] = await db.select().from(friendshipsTable).where(
+        or(
+          and(eq(friendshipsTable.requesterId, myId), eq(friendshipsTable.receiverId, user.id)),
+          and(eq(friendshipsTable.requesterId, user.id), eq(friendshipsTable.receiverId, myId)),
+        )
+      ).limit(1);
+      if (row) {
+        friendshipId = row.id;
+        if (row.status === "accepted") friendshipStatus = "friends";
+        else if (row.requesterId === myId) friendshipStatus = "pending_sent";
+        else friendshipStatus = "pending_received";
+      }
+    }
+
+    const playlists = await db.select({
+      id: playlistsTable.id,
+      name: playlistsTable.name,
+      coverUrl: playlistsTable.coverUrl,
+      description: playlistsTable.description,
+    }).from(playlistsTable).where(
+      and(eq(playlistsTable.userId, user.id), eq(playlistsTable.isPublic, true))
+    ).limit(20);
+
+    const currentSong = user.currentSongData ? (() => { try { return JSON.parse(user.currentSongData!); } catch { return null; } })() : null;
+
+    const profile = {
+      id: user.id,
+      displayName: user.displayName,
+      username: user.username,
+      avatarUrl: user.avatarUrl,
+      bio: user.bio,
+      location: user.location,
+      musicGenres: user.musicGenres ? (() => { try { return JSON.parse(user.musicGenres!); } catch { return []; } })() : [],
+      favoriteArtists: user.favoriteArtists,
+      listeningMood: user.listeningMood,
+      spotifyUrl: user.spotifyUrl,
+      instagramUrl: user.instagramUrl,
+      twitterUrl: user.twitterUrl,
+      soundcloudUrl: user.soundcloudUrl,
+      youtubeUrl: user.youtubeUrl,
+      websiteUrl: user.websiteUrl,
+      birthdate: user.birthdate,
+      createdAt: user.createdAt,
+      currentSong,
+    };
+
+    res.json({ profile, friendshipStatus, friendshipId, playlists });
+  } catch (err) {
+    req.log.error({ err }, "Error fetching user profile by username");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // GET /api/users/:id/profile — public profile + friendship status + public playlists
 router.get("/users/:id/profile", async (req, res) => {
   try {
