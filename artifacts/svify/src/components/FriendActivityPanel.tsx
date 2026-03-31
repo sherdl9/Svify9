@@ -101,13 +101,33 @@ function AddFriendSection({
   onViewProfile: (username: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  // sentMap holds friendshipId for requests we sent this session; keyed by userId
   const [sentMap, setSentMap] = useState<Map<string, number>>(new Map());
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
   const { results, loading, search } = useSearchUsers();
   const { send, loading: sending, error } = useSendFriendRequest();
   const cancelRequest = useCancelFriendRequest();
-  const { addPendingSent, removePendingSent } = useSocialStore();
+  const { pendingSent, addPendingSent, removePendingSent } = useSocialStore();
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Seed sentMap from persisted store whenever results change
+  // so re-opening the panel shows the correct state
+  useEffect(() => {
+    setSentMap(prev => {
+      const next = new Map(prev);
+      results.forEach(u => {
+        // server told us we already sent a request
+        if (u.friendshipStatus === "pending_sent" && u.friendshipId != null) {
+          next.set(u.id, u.friendshipId);
+        }
+        // or our in-memory store knows about it
+        if (!next.has(u.id) && pendingSent[u.id]) {
+          next.set(u.id, pendingSent[u.id].friendshipId);
+        }
+      });
+      return next;
+    });
+  }, [results, pendingSent]);
 
   const handleInput = (v: string) => {
     setQuery(v);
@@ -171,53 +191,63 @@ function AddFriendSection({
       {error && <p className="text-xs text-red-400 mb-2">{error}</p>}
 
       <div className="space-y-1 max-h-48 overflow-y-auto">
-        {results.map(u => (
-          <div key={u.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 transition">
-            <button
-              onClick={() => onViewProfile(u.username)}
-              className="focus:outline-none"
-              title={`View ${u.displayName || u.username}'s profile`}
-            >
-              <Avatar url={u.avatarUrl} name={u.displayName || u.username} size={8} />
-            </button>
-            <div className="flex-1 min-w-0">
+        {results.map(u => {
+          const isFriend = friendIds.has(u.id);
+          const isSent = sentMap.has(u.id);
+          const isReceivedPending = !isFriend && !isSent && u.friendshipStatus === "pending_received";
+          return (
+            <div key={u.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 transition">
               <button
                 onClick={() => onViewProfile(u.username)}
-                className="text-sm font-semibold truncate max-w-full hover:underline focus:outline-none text-left block"
+                className="focus:outline-none"
+                title={`View ${u.displayName || u.username}'s profile`}
               >
-                {u.displayName || u.username}
+                <Avatar url={u.avatarUrl} name={u.displayName || u.username} size={8} />
               </button>
-              <p className="text-xs text-muted-foreground truncate">@{u.username}</p>
-            </div>
-            {friendIds.has(u.id) ? (
-              <div className="flex items-center gap-1 text-muted-foreground text-xs font-semibold">
-                <Check className="w-3.5 h-3.5" /> Friends
+              <div className="flex-1 min-w-0">
+                <button
+                  onClick={() => onViewProfile(u.username)}
+                  className="text-sm font-semibold truncate max-w-full hover:underline focus:outline-none text-left block"
+                >
+                  {u.displayName || u.username}
+                </button>
+                <p className="text-xs text-muted-foreground truncate">@{u.username}</p>
               </div>
-            ) : sentMap.has(u.id) ? (
-              <button
-                onClick={() => handleCancel(u.id)}
-                disabled={cancellingIds.has(u.id)}
-                title="Cancel friend request"
-                className="flex items-center gap-1 px-3 py-1 border border-primary/40 text-primary text-xs font-semibold rounded-full hover:border-red-400 hover:text-red-400 hover:bg-red-400/10 transition disabled:opacity-50"
-              >
-                {cancellingIds.has(u.id) ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : (
-                  <X className="w-3 h-3" />
-                )}
-                Cancel
-              </button>
-            ) : (
-              <button
-                onClick={() => handleSend(u.id)}
-                disabled={sending}
-                className="flex items-center gap-1 px-3 py-1 bg-white text-black text-xs font-bold rounded-full hover:scale-105 transition disabled:opacity-50"
-              >
-                <UserPlus className="w-3 h-3" /> Add
-              </button>
-            )}
-          </div>
-        ))}
+
+              {isFriend ? (
+                <div className="flex items-center gap-1 text-muted-foreground text-xs font-semibold">
+                  <Check className="w-3.5 h-3.5" /> Friends
+                </div>
+              ) : isSent ? (
+                <button
+                  onClick={() => handleCancel(u.id)}
+                  disabled={cancellingIds.has(u.id)}
+                  title="Cancel friend request"
+                  className="flex items-center gap-1 px-3 py-1 border border-primary/40 text-primary text-xs font-semibold rounded-full hover:border-red-400 hover:text-red-400 hover:bg-red-400/10 transition disabled:opacity-50"
+                >
+                  {cancellingIds.has(u.id) ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <X className="w-3 h-3" />
+                  )}
+                  Cancel
+                </button>
+              ) : isReceivedPending ? (
+                <div className="flex items-center gap-1 text-yellow-400 text-xs font-semibold border border-yellow-400/30 bg-yellow-400/10 px-2.5 py-1 rounded-full">
+                  <Clock className="w-3 h-3" /> Pending
+                </div>
+              ) : (
+                <button
+                  onClick={() => handleSend(u.id)}
+                  disabled={sending}
+                  className="flex items-center gap-1 px-3 py-1 bg-white text-black text-xs font-bold rounded-full hover:scale-105 transition disabled:opacity-50"
+                >
+                  <UserPlus className="w-3 h-3" /> Add
+                </button>
+              )}
+            </div>
+          );
+        })}
         {query && !loading && results.length === 0 && (
           <p className="text-xs text-muted-foreground text-center py-3">No users found</p>
         )}

@@ -151,7 +151,39 @@ router.get("/users/search", async (req, res) => {
       )
       .limit(10);
 
-    res.json(users);
+    if (!myId || users.length === 0) { res.json(users); return; }
+
+    // Enrich each result with friendship status
+    const friendships = await db.select().from(friendshipsTable).where(
+      and(
+        or(
+          and(eq(friendshipsTable.requesterId, myId), sql`${friendshipsTable.receiverId} IN (${sql.join(users.map(u => sql`${u.id}`), sql`, `)})`),
+          and(eq(friendshipsTable.receiverId, myId), sql`${friendshipsTable.requesterId} IN (${sql.join(users.map(u => sql`${u.id}`), sql`, `)})`),
+        )
+      )
+    );
+
+    const friendshipMap = new Map(
+      friendships.map(f => [
+        f.requesterId === myId ? f.receiverId : f.requesterId,
+        f,
+      ])
+    );
+
+    const enriched = users.map(u => {
+      const f = friendshipMap.get(u.id);
+      let friendshipStatus: "none" | "friends" | "pending_sent" | "pending_received" = "none";
+      let friendshipId: number | null = null;
+      if (f) {
+        friendshipId = f.id;
+        if (f.status === "accepted") friendshipStatus = "friends";
+        else if (f.requesterId === myId) friendshipStatus = "pending_sent";
+        else friendshipStatus = "pending_received";
+      }
+      return { ...u, friendshipStatus, friendshipId };
+    });
+
+    res.json(enriched);
   } catch (err) {
     req.log.error({ err }, "Error searching users");
     res.status(500).json({ error: "Internal server error" });

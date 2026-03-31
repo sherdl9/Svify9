@@ -49,6 +49,8 @@ export interface SocialUser {
   displayName: string;
   username: string;
   avatarUrl: string;
+  friendshipStatus?: "none" | "friends" | "pending_sent" | "pending_received";
+  friendshipId?: number | null;
 }
 
 export interface JamState {
