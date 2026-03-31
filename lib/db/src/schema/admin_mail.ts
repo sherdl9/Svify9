@@ -5,6 +5,8 @@ export const adminMailboxesTable = sqliteTable("admin_mailboxes", {
   name: text("name").notNull(),
   address: text("address").notNull().unique(),
   description: text("description"),
+  passwordHash: text("password_hash"),
+  storageLimitMb: integer("storage_limit_mb").notNull().default(500),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp" }).$defaultFn(() => new Date()),
 });

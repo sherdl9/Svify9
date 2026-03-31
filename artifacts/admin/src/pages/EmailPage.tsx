@@ -1,50 +1,35 @@
 import { useEffect, useState, useCallback } from "react";
 import { apiJSON, apiFetch } from "@/lib/api";
 import {
-  Mail, Send, Inbox, FileText, Trash2, AlertOctagon, Star, Plus,
-  X, ChevronRight, RefreshCw, Users, Crown, AtSign, Edit3,
-  ArrowLeft, CheckCheck, MailOpen, Loader2, MailPlus, PenSquare,
-  Sparkles, Megaphone, MoreVertical, Trash, MailCheck
+  Mail, Send, Inbox, FileText, Trash2, AlertOctagon, Star, Plus, X,
+  RefreshCw, Users, Crown, AtSign, Edit3, ArrowLeft, Loader2, MailPlus,
+  PenSquare, Sparkles, Megaphone, Trash, MailCheck, Settings2, Eye, EyeOff,
+  HardDrive, KeyRound, Check, MailOpen, CircleOff, AlertTriangle
 } from "lucide-react";
 
 const API = "/api/admin/mail";
 
 interface Mailbox {
-  id: string;
-  name: string;
-  address: string;
-  description?: string;
-  isActive: boolean;
-  createdAt: string;
-  unreadCount: number;
+  id: string; name: string; address: string; description?: string;
+  isActive: boolean; createdAt: string;
+  storageLimitMb: number; hasPassword: boolean;
+  messageCount: number; unreadCount: number; storageUsedKb: number;
 }
 
 interface Message {
-  id: string;
-  mailboxId: string;
-  folder: string;
-  fromAddress: string;
-  fromName?: string;
-  toAddresses: string;
-  subject: string;
-  bodyText?: string;
-  bodyHtml?: string;
-  isRead: boolean;
-  isStarred: boolean;
-  recipientType?: string;
-  recipientCount?: number;
-  createdAt: string;
+  id: string; mailboxId: string; folder: string;
+  fromAddress: string; fromName?: string; toAddresses: string;
+  subject: string; bodyText?: string; bodyHtml?: string;
+  isRead: boolean; isStarred: boolean;
+  recipientType?: string; recipientCount?: number; createdAt: string;
 }
 
 interface UserOption {
-  id: string;
-  displayName: string;
-  username: string;
-  email: string;
-  isPremium: boolean;
+  id: string; displayName: string; username: string; email: string; isPremium: boolean;
 }
 
 type Folder = "inbox" | "sent" | "drafts" | "spam" | "trash";
+type View = "list" | "compose" | "message" | "mailboxes";
 
 const FOLDERS: { id: Folder; label: string; icon: any }[] = [
   { id: "inbox", label: "Inbox", icon: Inbox },
@@ -55,8 +40,7 @@ const FOLDERS: { id: Folder; label: string; icon: any }[] = [
 ];
 
 function timeAgo(iso: string) {
-  const d = new Date(iso).getTime();
-  const diff = Date.now() - d;
+  const diff = Date.now() - new Date(iso).getTime();
   if (diff < 60000) return "just now";
   if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
   if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
@@ -66,12 +50,54 @@ function timeAgo(iso: string) {
 
 function flash(msg: string, type: "ok" | "error" = "ok") {
   const el = document.createElement("div");
-  el.className = `fixed bottom-6 right-6 z-[9999] px-4 py-2.5 rounded-xl text-sm font-medium shadow-xl transition-all ${
+  el.className = `fixed bottom-6 right-6 z-[9999] px-4 py-2.5 rounded-xl text-sm font-medium shadow-xl ${
     type === "ok" ? "bg-emerald-600 text-white" : "bg-red-600 text-white"
   }`;
   el.textContent = msg;
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), 3000);
+  setTimeout(() => el.remove(), 3200);
+}
+
+function validateEmail(addr: string) {
+  return /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(addr);
+}
+
+function StorageBar({ usedKb, limitMb }: { usedKb: number; limitMb: number }) {
+  const limitKb = limitMb * 1024;
+  const pct = Math.min(100, Math.round((usedKb / limitKb) * 100));
+  const color = pct > 90 ? "bg-red-500" : pct > 70 ? "bg-yellow-500" : "bg-emerald-500";
+  const fmt = (kb: number) => kb < 1024 ? `${kb} KB` : `${(kb / 1024).toFixed(1)} MB`;
+  return (
+    <div>
+      <div className="flex justify-between text-[10px] text-slate-500 mb-1">
+        <span>{fmt(usedKb)} used</span><span>{limitMb} MB limit</span>
+      </div>
+      <div className="h-1 bg-white/5 rounded-full overflow-hidden">
+        <div className={`h-full rounded-full ${color} transition-all`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function PasswordStrength({ password }: { password: string }) {
+  if (!password) return null;
+  let score = 0;
+  if (password.length >= 8) score++;
+  if (/[A-Z]/.test(password)) score++;
+  if (/[0-9]/.test(password)) score++;
+  if (/[^A-Za-z0-9]/.test(password)) score++;
+  const label = ["Weak", "Fair", "Good", "Strong"][score - 1] ?? "Weak";
+  const color = ["bg-red-500", "bg-orange-500", "bg-yellow-500", "bg-emerald-500"][score - 1] ?? "bg-red-500";
+  return (
+    <div className="mt-1.5">
+      <div className="flex gap-1 mb-1">
+        {[0,1,2,3].map(i => (
+          <div key={i} className={`h-1 flex-1 rounded-full ${i < score ? color : "bg-white/10"}`} />
+        ))}
+      </div>
+      <p className="text-[10px] text-slate-500">{label}</p>
+    </div>
+  );
 }
 
 export default function EmailPage() {
@@ -82,42 +108,57 @@ export default function EmailPage() {
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   const [loadingMailboxes, setLoadingMailboxes] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
-  const [view, setView] = useState<"list" | "compose" | "message">("list");
+  const [view, setView] = useState<View>("list");
 
-  // Compose state
+  // Compose
   const [compSubject, setCompSubject] = useState("");
   const [compBody, setCompBody] = useState("");
-  const [compRecipType, setCompRecipType] = useState<"all" | "premium" | "custom" | "specific">("all");
+  const [compRecipType, setCompRecipType] = useState<"all"|"premium"|"custom"|"specific">("all");
   const [compCustomEmails, setCompCustomEmails] = useState("");
   const [compSpecificUsers, setCompSpecificUsers] = useState<string[]>([]);
   const [userOptions, setUserOptions] = useState<UserOption[]>([]);
   const [sending, setSending] = useState(false);
 
-  // New mailbox modal
-  const [showNewMailbox, setShowNewMailbox] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newAddress, setNewAddress] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [creatingMailbox, setCreatingMailbox] = useState(false);
+  // Create mailbox modal
+  const [showCreate, setShowCreate] = useState(false);
+  const [cName, setCName] = useState("");
+  const [cAddress, setCAddress] = useState("");
+  const [cPassword, setCPassword] = useState("");
+  const [cShowPass, setCShowPass] = useState(false);
+  const [cStorageLimit, setCStorageLimit] = useState("500");
+  const [cDesc, setCDesc] = useState("");
+  const [cAddrError, setCAddrError] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  // Edit mailbox modal
+  const [editMailbox, setEditMailbox] = useState<Mailbox | null>(null);
+  const [eName, setEName] = useState("");
+  const [eAddress, setEAddress] = useState("");
+  const [eDesc, setEDesc] = useState("");
+  const [eStorage, setEStorage] = useState("");
+  const [eAddrError, setEAddrError] = useState("");
+  const [editing, setEditing] = useState(false);
+
+  // Reset password modal
+  const [resetMailbox, setResetMailbox] = useState<Mailbox | null>(null);
+  const [rPassword, setRPassword] = useState("");
+  const [rShowPass, setRShowPass] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   // Delete confirm
   const [deleteMailboxId, setDeleteMailboxId] = useState<string | null>(null);
-  const [deletingMailbox, setDeletingMailbox] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const selectedMailbox = mailboxes.find(m => m.id === selectedMailboxId) ?? null;
 
   const loadMailboxes = useCallback(async () => {
+    setLoadingMailboxes(true);
     try {
-      const data = await apiJSON(`${API}/mailboxes`);
+      const data: Mailbox[] = await apiJSON(`${API}/mailboxes`);
       setMailboxes(data);
-      if (data.length && !selectedMailboxId) {
-        setSelectedMailboxId(data[0].id);
-      }
-    } catch (e: any) {
-      flash(e.message, "error");
-    } finally {
-      setLoadingMailboxes(false);
-    }
+      if (data.length && !selectedMailboxId) setSelectedMailboxId(data[0].id);
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setLoadingMailboxes(false); }
   }, [selectedMailboxId]);
 
   const loadMessages = useCallback(async () => {
@@ -127,15 +168,12 @@ export default function EmailPage() {
       const data = await apiJSON(`${API}/messages?mailboxId=${selectedMailboxId}&folder=${folder}`);
       setMessages(data);
       setSelectedMessage(null);
-    } catch (e: any) {
-      flash(e.message, "error");
-    } finally {
-      setLoadingMessages(false);
-    }
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setLoadingMessages(false); }
   }, [selectedMailboxId, folder]);
 
   useEffect(() => { loadMailboxes(); }, []);
-  useEffect(() => { loadMessages(); }, [selectedMailboxId, folder]);
+  useEffect(() => { if (view !== "mailboxes") loadMessages(); }, [selectedMailboxId, folder]);
 
   const openMessage = async (msg: Message) => {
     setView("message");
@@ -147,9 +185,7 @@ export default function EmailPage() {
         setMailboxes(prev => prev.map(mb => mb.id === selectedMailboxId
           ? { ...mb, unreadCount: Math.max(0, mb.unreadCount - 1) } : mb));
       } catch { setSelectedMessage(msg); }
-    } else {
-      setSelectedMessage(msg);
-    }
+    } else { setSelectedMessage(msg); }
   };
 
   const toggleStar = async (msg: Message, e: React.MouseEvent) => {
@@ -157,22 +193,22 @@ export default function EmailPage() {
     try {
       await apiJSON(`${API}/messages/${msg.id}`, { method: "PATCH", body: JSON.stringify({ isStarred: !msg.isStarred }) });
       setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, isStarred: !m.isStarred } : m));
-      if (selectedMessage?.id === msg.id) setSelectedMessage(prev => prev ? { ...prev, isStarred: !prev.isStarred } : prev);
+      if (selectedMessage?.id === msg.id) setSelectedMessage(p => p ? { ...p, isStarred: !p.isStarred } : p);
     } catch (e: any) { flash(e.message, "error"); }
   };
 
-  const moveToFolder = async (msgId: string, targetFolder: string) => {
+  const moveToFolder = async (msgId: string, f: string) => {
     try {
-      await apiJSON(`${API}/messages/${msgId}`, { method: "PATCH", body: JSON.stringify({ folder: targetFolder }) });
+      await apiJSON(`${API}/messages/${msgId}`, { method: "PATCH", body: JSON.stringify({ folder: f }) });
       setMessages(prev => prev.filter(m => m.id !== msgId));
       if (selectedMessage?.id === msgId) { setSelectedMessage(null); setView("list"); }
-      flash(`Moved to ${targetFolder}`);
+      flash(`Moved to ${f}`);
     } catch (e: any) { flash(e.message, "error"); }
   };
 
   const deleteMessage = async (msgId: string) => {
+    const msg = messages.find(m => m.id === msgId);
     try {
-      const msg = messages.find(m => m.id === msgId);
       await apiFetch(`${API}/messages/${msgId}`, { method: "DELETE" });
       setMessages(prev => prev.filter(m => m.id !== msgId));
       if (selectedMessage?.id === msgId) { setSelectedMessage(null); setView("list"); }
@@ -182,170 +218,156 @@ export default function EmailPage() {
 
   const handleSend = async () => {
     if (!selectedMailboxId || !compSubject.trim() || !compBody.trim()) {
-      flash("Mailbox, subject and body are required", "error");
-      return;
+      flash("Mailbox, subject and body are required", "error"); return;
     }
     setSending(true);
     try {
       const r = await apiJSON(`${API}/send`, {
         method: "POST",
-        body: JSON.stringify({
-          mailboxId: selectedMailboxId,
-          subject: compSubject,
-          bodyText: compBody,
-          recipientType: compRecipType,
-          customEmails: compCustomEmails,
-          specificUserIds: compSpecificUsers,
-        }),
+        body: JSON.stringify({ mailboxId: selectedMailboxId, subject: compSubject, bodyText: compBody, recipientType: compRecipType, customEmails: compCustomEmails, specificUserIds: compSpecificUsers }),
       });
       flash(`Sent to ${r.recipientCount} recipient${r.recipientCount !== 1 ? "s" : ""}`);
       setCompSubject(""); setCompBody(""); setCompCustomEmails(""); setCompSpecificUsers([]);
-      setView("list");
-      setFolder("sent");
-      loadMessages();
-    } catch (e: any) {
-      flash(e.message, "error");
-    } finally {
-      setSending(false);
-    }
+      setView("list"); setFolder("sent"); loadMessages();
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setSending(false); }
   };
 
   const handleCreateMailbox = async () => {
-    if (!newName.trim() || !newAddress.trim()) {
-      flash("Name and address are required", "error");
-      return;
-    }
-    setCreatingMailbox(true);
+    setCAddrError("");
+    if (!cName.trim() || !cAddress.trim()) { flash("Name and address are required", "error"); return; }
+    if (!validateEmail(cAddress)) { setCAddrError("Invalid email format (e.g. user@domain.com)"); return; }
+    if (cPassword && cPassword.length < 6) { flash("Password must be at least 6 characters", "error"); return; }
+    setCreating(true);
     try {
-      const mb = await apiJSON(`${API}/mailboxes`, {
+      const mb: Mailbox = await apiJSON(`${API}/mailboxes`, {
         method: "POST",
-        body: JSON.stringify({ name: newName, address: newAddress, description: newDesc }),
+        body: JSON.stringify({ name: cName, address: cAddress, description: cDesc, password: cPassword || undefined, storageLimitMb: Number(cStorageLimit) || 500 }),
       });
-      setMailboxes(prev => [...prev, { ...mb, unreadCount: 0 }]);
+      setMailboxes(prev => [...prev, mb]);
       setSelectedMailboxId(mb.id);
-      setNewName(""); setNewAddress(""); setNewDesc("");
-      setShowNewMailbox(false);
-      flash(`Mailbox "${mb.name}" created`);
+      setCName(""); setCAddress(""); setCPassword(""); setCDesc(""); setCStorageLimit("500");
+      setShowCreate(false);
+      flash(`Mailbox "${mb.address}" created`);
     } catch (e: any) {
-      flash(e.message, "error");
-    } finally {
-      setCreatingMailbox(false);
-    }
+      if (e.message.includes("already exists")) setCAddrError("This email address is already in use");
+      else flash(e.message, "error");
+    } finally { setCreating(false); }
+  };
+
+  const openEdit = (mb: Mailbox) => {
+    setEditMailbox(mb); setEName(mb.name); setEAddress(mb.address); setEDesc(mb.description || ""); setEStorage(String(mb.storageLimitMb)); setEAddrError("");
+  };
+
+  const handleEditMailbox = async () => {
+    if (!editMailbox) return;
+    setEAddrError("");
+    if (!validateEmail(eAddress)) { setEAddrError("Invalid email format"); return; }
+    setEditing(true);
+    try {
+      const mb: Mailbox = await apiJSON(`${API}/mailboxes/${editMailbox.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: eName, address: eAddress, description: eDesc, storageLimitMb: Number(eStorage) }),
+      });
+      setMailboxes(prev => prev.map(m => m.id === mb.id ? mb : m));
+      setEditMailbox(null);
+      flash("Mailbox updated");
+    } catch (e: any) {
+      if (e.message.includes("already exists")) setEAddrError("This email address is already in use");
+      else flash(e.message, "error");
+    } finally { setEditing(false); }
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetMailbox) return;
+    if (rPassword.length < 6) { flash("Password must be at least 6 characters", "error"); return; }
+    setResetting(true);
+    try {
+      await apiJSON(`${API}/mailboxes/${resetMailbox.id}`, { method: "PATCH", body: JSON.stringify({ password: rPassword }) });
+      setMailboxes(prev => prev.map(m => m.id === resetMailbox.id ? { ...m, hasPassword: true } : m));
+      setResetMailbox(null); setRPassword("");
+      flash("Password updated");
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setResetting(false); }
   };
 
   const handleDeleteMailbox = async () => {
     if (!deleteMailboxId) return;
-    setDeletingMailbox(true);
+    setDeleting(true);
     try {
       await apiFetch(`${API}/mailboxes/${deleteMailboxId}`, { method: "DELETE" });
       setMailboxes(prev => prev.filter(m => m.id !== deleteMailboxId));
-      if (selectedMailboxId === deleteMailboxId) {
-        const remaining = mailboxes.filter(m => m.id !== deleteMailboxId);
-        setSelectedMailboxId(remaining[0]?.id ?? null);
-      }
+      if (selectedMailboxId === deleteMailboxId) setSelectedMailboxId(mailboxes.filter(m => m.id !== deleteMailboxId)[0]?.id ?? null);
       setDeleteMailboxId(null);
       flash("Mailbox deleted");
-    } catch (e: any) {
-      flash(e.message, "error");
-    } finally {
-      setDeletingMailbox(false);
-    }
+    } catch (e: any) { flash(e.message, "error"); }
+    finally { setDeleting(false); }
   };
 
   const openCompose = async () => {
     setView("compose");
-    if (!userOptions.length) {
-      try {
-        const data = await apiJSON(`${API}/users`);
-        setUserOptions(data);
-      } catch {}
-    }
+    if (!userOptions.length) { try { setUserOptions(await apiJSON(`${API}/users`)); } catch {} }
   };
 
   const toList: string[] = selectedMessage ? JSON.parse(selectedMessage.toAddresses || "[]") : [];
 
   return (
-    <div className="flex h-[calc(100vh-80px)] gap-0 -m-4 md:-m-6 overflow-hidden">
+    <div className="flex h-[calc(100vh-80px)] -m-4 md:-m-6 overflow-hidden">
 
-      {/* ── Left sidebar ── */}
-      <div className="w-56 flex-shrink-0 bg-[#111] border-r border-white/5 flex flex-col">
-        {/* Compose button */}
-        <div className="p-3 border-b border-white/5">
-          <button
-            onClick={openCompose}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-sm font-semibold transition"
-          >
+      {/* ── Sidebar ── */}
+      <div className="w-52 flex-shrink-0 bg-[#111] border-r border-white/5 flex flex-col">
+        <div className="p-3 border-b border-white/5 space-y-1.5">
+          <button onClick={openCompose} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-sm font-semibold transition">
             <PenSquare className="w-4 h-4" /> Compose
+          </button>
+          <button
+            onClick={() => setView("mailboxes")}
+            className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-medium transition border ${
+              view === "mailboxes" ? "bg-white/8 border-white/10 text-white" : "bg-white/3 border-white/5 text-slate-500 hover:text-white hover:bg-white/5"
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5" /> Manage Mailboxes
           </button>
         </div>
 
-        {/* Folders */}
         <div className="px-2 py-2 space-y-0.5">
           {FOLDERS.map(f => {
             const unread = f.id === "inbox" && selectedMailbox ? selectedMailbox.unreadCount : 0;
             return (
-              <button
-                key={f.id}
-                onClick={() => { setFolder(f.id); setView("list"); setSelectedMessage(null); }}
+              <button key={f.id} onClick={() => { setFolder(f.id); setView("list"); setSelectedMessage(null); }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition ${
-                  folder === f.id
-                    ? "bg-white/8 text-white font-medium"
-                    : "text-slate-400 hover:text-white hover:bg-white/5"
-                }`}
-              >
+                  folder === f.id && view !== "mailboxes" ? "bg-white/8 text-white font-medium" : "text-slate-400 hover:text-white hover:bg-white/5"
+                }`}>
                 <f.icon className="w-3.5 h-3.5 flex-shrink-0" />
                 <span className="flex-1 text-left">{f.label}</span>
-                {unread > 0 && (
-                  <span className="text-xs bg-pink-600 text-white rounded-full px-1.5 py-0.5 font-bold">{unread}</span>
-                )}
+                {unread > 0 && <span className="text-[10px] bg-pink-600 text-white rounded-full px-1.5 py-0.5 font-bold">{unread}</span>}
               </button>
             );
           })}
         </div>
 
-        {/* Mailboxes */}
         <div className="flex-1 overflow-y-auto px-2 py-2 border-t border-white/5">
           <div className="flex items-center justify-between px-3 mb-1.5">
             <p className="text-[10px] uppercase tracking-widest text-slate-600 font-semibold">Mailboxes</p>
-            <button onClick={() => setShowNewMailbox(true)} className="text-slate-500 hover:text-pink-400 transition">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <button onClick={() => setShowCreate(true)} className="text-slate-500 hover:text-pink-400 transition"><Plus className="w-3.5 h-3.5" /></button>
           </div>
           {loadingMailboxes ? (
             <div className="flex justify-center py-4"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>
           ) : mailboxes.length === 0 ? (
-            <button
-              onClick={() => setShowNewMailbox(true)}
-              className="w-full flex flex-col items-center gap-1 py-4 text-slate-600 hover:text-slate-400 transition text-xs"
-            >
-              <MailPlus className="w-4 h-4" />
-              Add mailbox
+            <button onClick={() => setShowCreate(true)} className="w-full flex flex-col items-center gap-1 py-4 text-slate-600 hover:text-slate-400 transition text-xs">
+              <MailPlus className="w-4 h-4" /> Add mailbox
             </button>
           ) : (
             <div className="space-y-0.5">
               {mailboxes.map(mb => (
-                <div key={mb.id} className="group flex items-center gap-1">
-                  <button
-                    onClick={() => { setSelectedMailboxId(mb.id); setView("list"); }}
-                    className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition min-w-0 ${
-                      selectedMailboxId === mb.id
-                        ? "bg-emerald-600/15 text-emerald-400 border border-emerald-600/25"
-                        : "text-slate-400 hover:text-white hover:bg-white/5"
-                    }`}
-                  >
-                    <Mail className="w-3 h-3 flex-shrink-0" />
-                    <span className="truncate">{mb.address}</span>
-                    {mb.unreadCount > 0 && (
-                      <span className="ml-auto text-[10px] bg-pink-600/80 text-white rounded-full px-1.5 leading-4">{mb.unreadCount}</span>
-                    )}
-                  </button>
-                  <button
-                    onClick={() => setDeleteMailboxId(mb.id)}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded text-slate-600 hover:text-red-400 transition"
-                  >
-                    <Trash className="w-3 h-3" />
-                  </button>
-                </div>
+                <button key={mb.id} onClick={() => { setSelectedMailboxId(mb.id); setView("list"); }}
+                  className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition min-w-0 ${
+                    selectedMailboxId === mb.id && view !== "mailboxes" ? "bg-emerald-600/15 text-emerald-400 border border-emerald-600/25" : "text-slate-400 hover:text-white hover:bg-white/5"
+                  }`}>
+                  <Mail className="w-3 h-3 flex-shrink-0" />
+                  <span className="truncate flex-1">{mb.address}</span>
+                  {mb.unreadCount > 0 && <span className="text-[10px] bg-pink-600/80 text-white rounded-full px-1.5 leading-4">{mb.unreadCount}</span>}
+                </button>
               ))}
             </div>
           )}
@@ -353,161 +375,202 @@ export default function EmailPage() {
       </div>
 
       {/* ── Message list ── */}
-      <div className="w-72 flex-shrink-0 border-r border-white/5 flex flex-col bg-[#0e0e0e]">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
-          <div className="flex items-center gap-2">
-            <p className="text-sm font-semibold text-white capitalize">{folder}</p>
-            {loadingMessages && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />}
+      {view !== "mailboxes" && (
+        <div className="w-72 flex-shrink-0 border-r border-white/5 flex flex-col bg-[#0e0e0e]">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-semibold text-white capitalize">{folder}</p>
+              {loadingMessages && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />}
+            </div>
+            <button onClick={loadMessages} className="text-slate-500 hover:text-white transition"><RefreshCw className="w-3.5 h-3.5" /></button>
           </div>
-          <button onClick={loadMessages} className="text-slate-500 hover:text-white transition">
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto divide-y divide-white/5">
-          {!selectedMailboxId ? (
-            <div className="flex flex-col items-center justify-center h-full gap-2 text-slate-600">
-              <Mail className="w-8 h-8" />
-              <p className="text-xs">Select a mailbox</p>
-            </div>
-          ) : messages.length === 0 && !loadingMessages ? (
-            <div className="flex flex-col items-center justify-center h-full gap-2 text-slate-600">
-              <MailCheck className="w-8 h-8" />
-              <p className="text-xs">No messages in {folder}</p>
-            </div>
-          ) : (
-            messages.map(msg => (
-              <button
-                key={msg.id}
-                onClick={() => openMessage(msg)}
-                className={`w-full text-left px-4 py-3 hover:bg-white/4 transition group relative ${
-                  selectedMessage?.id === msg.id ? "bg-white/5" : ""
-                }`}
-              >
+          <div className="flex-1 overflow-y-auto divide-y divide-white/5">
+            {!selectedMailboxId ? (
+              <div className="flex flex-col items-center justify-center h-full gap-2 text-slate-600">
+                <Mail className="w-8 h-8" /><p className="text-xs">Select a mailbox</p>
+              </div>
+            ) : messages.length === 0 && !loadingMessages ? (
+              <div className="flex flex-col items-center justify-center h-full gap-2 text-slate-600">
+                <MailCheck className="w-8 h-8" /><p className="text-xs">No messages in {folder}</p>
+              </div>
+            ) : messages.map(msg => (
+              <button key={msg.id} onClick={() => openMessage(msg)}
+                className={`w-full text-left px-4 py-3 hover:bg-white/4 transition group ${selectedMessage?.id === msg.id ? "bg-white/5" : ""}`}>
                 <div className="flex items-start gap-2">
                   <div className={`w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 ${msg.isRead ? "bg-transparent" : "bg-pink-500"}`} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1 mb-0.5">
                       <p className={`text-xs truncate ${msg.isRead ? "text-slate-400" : "text-white font-semibold"}`}>
-                        {folder === "sent"
-                          ? (() => {
-                              const addrs: string[] = JSON.parse(msg.toAddresses || "[]");
-                              return addrs.length === 0 ? "—"
-                                : addrs.length === 1 ? addrs[0]
-                                : `${addrs[0]} +${addrs.length - 1}`;
-                            })()
-                          : msg.fromName || msg.fromAddress}
+                        {folder === "sent" ? (() => { const a: string[] = JSON.parse(msg.toAddresses || "[]"); return a.length === 0 ? "—" : a.length === 1 ? a[0] : `${a[0]} +${a.length - 1}`; })() : (msg.fromName || msg.fromAddress)}
                       </p>
                       <span className="text-[10px] text-slate-600 flex-shrink-0">{timeAgo(msg.createdAt)}</span>
                     </div>
                     <p className={`text-xs truncate mb-0.5 ${msg.isRead ? "text-slate-500" : "text-slate-300"}`}>{msg.subject}</p>
                     <p className="text-[11px] text-slate-600 truncate">{msg.bodyText?.slice(0, 60) ?? ""}</p>
                   </div>
-                  <button
-                    onClick={e => toggleStar(msg, e)}
-                    className="flex-shrink-0 mt-0.5"
-                  >
+                  <button onClick={e => toggleStar(msg, e)} className="flex-shrink-0 mt-0.5">
                     <Star className={`w-3.5 h-3.5 ${msg.isStarred ? "fill-yellow-400 text-yellow-400" : "text-slate-700 hover:text-yellow-400"} transition`} />
                   </button>
                 </div>
               </button>
-            ))
-          )}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* ── Right panel: Compose | Message viewer ── */}
-      <div className="flex-1 flex flex-col min-w-0 bg-[#0D0D0D]">
-        {/* === COMPOSE VIEW === */}
+      {/* ── Right panel ── */}
+      <div className="flex-1 flex flex-col min-w-0 bg-[#0D0D0D] overflow-hidden">
+
+        {/* === MAILBOX MANAGEMENT === */}
+        {view === "mailboxes" && (
+          <div className="flex-1 flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 flex-shrink-0">
+              <div className="flex items-center gap-2">
+                <Settings2 className="w-4 h-4 text-pink-400" />
+                <h2 className="text-sm font-semibold text-white">Mailbox Manager</h2>
+                <span className="text-xs text-slate-500 bg-white/5 px-2 py-0.5 rounded-full">{mailboxes.length}</span>
+              </div>
+              <button onClick={() => setShowCreate(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-xs font-medium transition">
+                <Plus className="w-3.5 h-3.5" /> New Mailbox
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {loadingMailboxes ? (
+                <div className="flex justify-center pt-16"><Loader2 className="w-6 h-6 animate-spin text-slate-500" /></div>
+              ) : mailboxes.length === 0 ? (
+                <div className="flex flex-col items-center justify-center pt-20 gap-3 text-slate-600">
+                  <MailPlus className="w-10 h-10" />
+                  <p className="text-sm">No mailboxes yet</p>
+                  <button onClick={() => setShowCreate(true)} className="text-xs text-pink-500 hover:text-pink-400 transition">Create your first mailbox →</button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {mailboxes.map(mb => (
+                    <div key={mb.id} className="bg-[#111] border border-white/5 rounded-xl p-4 flex flex-col gap-3">
+                      {/* Header */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <div className={`w-2 h-2 rounded-full flex-shrink-0 ${mb.isActive ? "bg-emerald-500" : "bg-slate-600"}`} />
+                            <p className="text-sm font-semibold text-white truncate">{mb.name}</p>
+                          </div>
+                          <p className="text-xs text-slate-500 font-mono truncate">{mb.address}</p>
+                          {mb.description && <p className="text-[11px] text-slate-600 mt-0.5 truncate">{mb.description}</p>}
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          {mb.hasPassword && <KeyRound className="w-3 h-3 text-slate-600" title="Password protected" />}
+                        </div>
+                      </div>
+
+                      {/* Stats row */}
+                      <div className="flex gap-3 text-xs">
+                        <div className="flex-1 bg-white/3 rounded-lg px-2.5 py-1.5 text-center">
+                          <p className="text-white font-semibold">{mb.messageCount}</p>
+                          <p className="text-slate-600">messages</p>
+                        </div>
+                        <div className="flex-1 bg-white/3 rounded-lg px-2.5 py-1.5 text-center">
+                          <p className="text-pink-400 font-semibold">{mb.unreadCount}</p>
+                          <p className="text-slate-600">unread</p>
+                        </div>
+                        <div className="flex-1 bg-white/3 rounded-lg px-2.5 py-1.5 text-center">
+                          <p className="text-white font-semibold">{mb.storageLimitMb} MB</p>
+                          <p className="text-slate-600">limit</p>
+                        </div>
+                      </div>
+
+                      {/* Storage bar */}
+                      <StorageBar usedKb={mb.storageUsedKb} limitMb={mb.storageLimitMb} />
+
+                      {/* Created date */}
+                      <p className="text-[10px] text-slate-700">Created {timeAgo(mb.createdAt)}</p>
+
+                      {/* Actions */}
+                      <div className="flex items-center gap-1.5 pt-1 border-t border-white/5">
+                        <button
+                          onClick={() => { setSelectedMailboxId(mb.id); setView("list"); setFolder("inbox"); }}
+                          className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 text-xs transition"
+                        >
+                          <Inbox className="w-3 h-3" /> Open
+                        </button>
+                        <button
+                          onClick={() => openEdit(mb)}
+                          className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 text-xs transition"
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          onClick={() => { setResetMailbox(mb); setRPassword(""); setRShowPass(false); }}
+                          className="flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-blue-400 hover:bg-blue-900/20 text-xs transition"
+                        >
+                          <KeyRound className="w-3 h-3" /> Password
+                        </button>
+                        <button
+                          onClick={() => setDeleteMailboxId(mb.id)}
+                          className="py-1.5 px-2 rounded-lg bg-white/5 text-slate-600 hover:text-red-400 hover:bg-red-900/20 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* === COMPOSE === */}
         {view === "compose" && (
           <div className="flex-1 flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-white/5">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/5 flex-shrink-0">
               <div className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-pink-400" />
                 <h2 className="text-sm font-semibold text-white">New Announcement / Promo</h2>
               </div>
-              <button onClick={() => setView("list")} className="text-slate-500 hover:text-white transition">
-                <X className="w-4 h-4" />
-              </button>
+              <button onClick={() => setView("list")} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
             </div>
-
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              {/* From mailbox */}
               <div>
-                <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5">
-                  <Mail className="w-3 h-3" /> From Mailbox
-                </label>
-                <select
-                  value={selectedMailboxId ?? ""}
-                  onChange={e => setSelectedMailboxId(e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-                >
-                  {mailboxes.map(mb => (
-                    <option key={mb.id} value={mb.id}>{mb.name} &lt;{mb.address}&gt;</option>
-                  ))}
+                <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><Mail className="w-3 h-3" /> From Mailbox</label>
+                <select value={selectedMailboxId ?? ""} onChange={e => setSelectedMailboxId(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 text-white rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50">
+                  {mailboxes.map(mb => <option key={mb.id} value={mb.id}>{mb.name} &lt;{mb.address}&gt;</option>)}
                 </select>
               </div>
-
-              {/* Recipients */}
               <div>
-                <label className="text-xs text-slate-400 mb-2 block flex items-center gap-1.5">
-                  <Users className="w-3 h-3" /> Recipients
-                </label>
+                <label className="text-xs text-slate-400 mb-2 block flex items-center gap-1.5"><Users className="w-3 h-3" /> Recipients</label>
                 <div className="flex flex-wrap gap-2 mb-3">
-                  {([
-                    { v: "all", icon: Users, label: "All Users" },
-                    { v: "premium", icon: Crown, label: "Premium Only" },
-                    { v: "specific", icon: AtSign, label: "Specific Users" },
-                    { v: "custom", icon: Edit3, label: "Custom Emails" },
-                  ] as const).map(({ v, icon: Icon, label }) => (
-                    <button
-                      key={v}
-                      onClick={() => setCompRecipType(v)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                        compRecipType === v
-                          ? "bg-pink-600 border-pink-500 text-white"
-                          : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
-                      }`}
-                    >
+                  {([{ v: "all", icon: Users, label: "All Users" }, { v: "premium", icon: Crown, label: "Premium Only" }, { v: "specific", icon: AtSign, label: "Specific Users" }, { v: "custom", icon: Edit3, label: "Custom Emails" }] as const).map(({ v, icon: Icon, label }) => (
+                    <button key={v} onClick={() => setCompRecipType(v)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition ${compRecipType === v ? "bg-pink-600 border-pink-500 text-white" : "bg-white/5 border-white/10 text-slate-400 hover:text-white"}`}>
                       <Icon className="w-3 h-3" />{label}
                     </button>
                   ))}
                 </div>
-
                 {compRecipType === "custom" && (
-                  <textarea
-                    value={compCustomEmails}
-                    onChange={e => setCompCustomEmails(e.target.value)}
-                    placeholder="Enter emails separated by commas, semicolons, or newlines…"
-                    rows={3}
-                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none font-mono"
-                  />
+                  <textarea value={compCustomEmails} onChange={e => setCompCustomEmails(e.target.value)}
+                    placeholder="Enter emails separated by commas, semicolons, or newlines…" rows={3}
+                    className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none font-mono" />
                 )}
-
                 {compRecipType === "specific" && (
                   <div className="max-h-48 overflow-y-auto bg-white/3 border border-white/8 rounded-lg divide-y divide-white/5">
-                    {userOptions.length === 0 ? (
-                      <div className="px-3 py-3 text-xs text-slate-600 text-center">Loading users…</div>
-                    ) : userOptions.map(u => (
-                      <label key={u.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white/5 transition">
-                        <input
-                          type="checkbox"
-                          checked={compSpecificUsers.includes(u.id)}
-                          onChange={e => setCompSpecificUsers(prev =>
-                            e.target.checked ? [...prev, u.id] : prev.filter(id => id !== u.id)
-                          )}
-                          className="accent-pink-500"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs text-white truncate">{u.displayName || u.username}</p>
-                          <p className="text-[10px] text-slate-500 truncate">{u.email}</p>
-                        </div>
-                        {u.isPremium && <Crown className="w-3 h-3 text-yellow-400 flex-shrink-0" />}
-                      </label>
-                    ))}
+                    {userOptions.length === 0 ? <div className="px-3 py-3 text-xs text-slate-600 text-center">Loading users…</div>
+                      : userOptions.map(u => (
+                        <label key={u.id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white/5 transition">
+                          <input type="checkbox" checked={compSpecificUsers.includes(u.id)}
+                            onChange={e => setCompSpecificUsers(prev => e.target.checked ? [...prev, u.id] : prev.filter(id => id !== u.id))}
+                            className="accent-pink-500" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs text-white truncate">{u.displayName || u.username}</p>
+                            <p className="text-[10px] text-slate-500 truncate">{u.email}</p>
+                          </div>
+                          {u.isPremium && <Crown className="w-3 h-3 text-yellow-400 flex-shrink-0" />}
+                        </label>
+                      ))}
                   </div>
                 )}
-
                 {(compRecipType === "all" || compRecipType === "premium") && (
                   <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-pink-400" />
@@ -515,53 +578,25 @@ export default function EmailPage() {
                   </p>
                 )}
               </div>
-
-              {/* Subject */}
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Subject</label>
-                <input
-                  type="text"
-                  value={compSubject}
-                  onChange={e => setCompSubject(e.target.value)}
-                  placeholder="Email subject…"
-                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-                />
+                <input type="text" value={compSubject} onChange={e => setCompSubject(e.target.value)} placeholder="Email subject…"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
-
-              {/* Body */}
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Message</label>
-                <textarea
-                  value={compBody}
-                  onChange={e => setCompBody(e.target.value)}
-                  placeholder="Write your announcement or promotional message here…"
-                  rows={10}
-                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none leading-relaxed"
-                />
+                <textarea value={compBody} onChange={e => setCompBody(e.target.value)} placeholder="Write your announcement or promotional message here…"
+                  rows={10} className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 resize-none leading-relaxed" />
               </div>
             </div>
-
-            {/* Send bar */}
-            <div className="px-6 py-4 border-t border-white/5 flex items-center justify-between">
+            <div className="px-6 py-4 border-t border-white/5 flex items-center justify-between flex-shrink-0">
               <p className="text-xs text-slate-500">
-                {compRecipType === "custom"
-                  ? `${compCustomEmails.split(/[\n,;]+/).filter(Boolean).length} email(s)`
-                  : compRecipType === "specific"
-                  ? `${compSpecificUsers.length} user(s) selected`
-                  : compRecipType === "premium" ? "Premium subscribers" : "All users"}
+                {compRecipType === "custom" ? `${compCustomEmails.split(/[\n,;]+/).filter(Boolean).length} email(s)` : compRecipType === "specific" ? `${compSpecificUsers.length} user(s) selected` : compRecipType === "premium" ? "Premium subscribers" : "All users"}
               </p>
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setView("list")}
-                  className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 hover:text-white text-sm transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSend}
-                  disabled={sending || !compSubject.trim() || !compBody.trim() || !selectedMailboxId}
-                  className="flex items-center gap-2 px-5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-semibold transition disabled:opacity-50"
-                >
+                <button onClick={() => setView("list")} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 hover:text-white text-sm transition">Cancel</button>
+                <button onClick={handleSend} disabled={sending || !compSubject.trim() || !compBody.trim() || !selectedMailboxId}
+                  className="flex items-center gap-2 px-5 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-semibold transition disabled:opacity-50">
                   {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                   {sending ? "Sending…" : "Send"}
                 </button>
@@ -573,96 +608,52 @@ export default function EmailPage() {
         {/* === MESSAGE VIEW === */}
         {view === "message" && selectedMessage && (
           <div className="flex-1 flex flex-col overflow-hidden">
-            <div className="flex items-center gap-3 px-6 py-3 border-b border-white/5">
-              <button onClick={() => { setView("list"); }} className="text-slate-500 hover:text-white transition">
-                <ArrowLeft className="w-4 h-4" />
-              </button>
+            <div className="flex items-center gap-3 px-6 py-3 border-b border-white/5 flex-shrink-0">
+              <button onClick={() => setView("list")} className="text-slate-500 hover:text-white transition"><ArrowLeft className="w-4 h-4" /></button>
               <div className="flex items-center gap-2 ml-auto">
-                <button
-                  onClick={e => toggleStar(selectedMessage, e as any)}
-                  className="p-1.5 rounded-lg hover:bg-white/5 transition"
-                >
+                <button onClick={e => toggleStar(selectedMessage, e as any)} className="p-1.5 rounded-lg hover:bg-white/5 transition">
                   <Star className={`w-4 h-4 ${selectedMessage.isStarred ? "fill-yellow-400 text-yellow-400" : "text-slate-500 hover:text-yellow-400"}`} />
                 </button>
                 {folder !== "spam" && (
-                  <button
-                    onClick={() => moveToFolder(selectedMessage.id, "spam")}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-orange-400 hover:bg-white/5 transition"
-                    title="Mark as spam"
-                  >
+                  <button onClick={() => moveToFolder(selectedMessage.id, "spam")} className="p-1.5 rounded-lg text-slate-500 hover:text-orange-400 hover:bg-white/5 transition" title="Mark as spam">
                     <AlertOctagon className="w-4 h-4" />
                   </button>
                 )}
-                <button
-                  onClick={() => deleteMessage(selectedMessage.id)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-white/5 transition"
-                  title={folder === "trash" ? "Delete permanently" : "Move to trash"}
-                >
+                <button onClick={() => deleteMessage(selectedMessage.id)} className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-white/5 transition">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </div>
-
             <div className="flex-1 overflow-y-auto p-6">
               <h1 className="text-lg font-bold text-white mb-4">{selectedMessage.subject}</h1>
-
               <div className="flex items-start gap-4 mb-6 pb-4 border-b border-white/5">
                 <div className="w-9 h-9 rounded-full bg-emerald-800 flex items-center justify-center flex-shrink-0">
                   <Mail className="w-4 h-4 text-emerald-400" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline gap-2 flex-wrap">
-                    <p className="text-sm font-semibold text-white">
-                      {selectedMessage.fromName || selectedMessage.fromAddress}
-                    </p>
+                    <p className="text-sm font-semibold text-white">{selectedMessage.fromName || selectedMessage.fromAddress}</p>
                     <p className="text-xs text-slate-500">&lt;{selectedMessage.fromAddress}&gt;</p>
                   </div>
-                  <div className="flex items-center gap-1 flex-wrap mt-0.5">
-                    <p className="text-xs text-slate-500">
-                      To: {toList.length === 0 ? "—"
-                        : toList.length <= 3 ? toList.join(", ")
-                        : `${toList.slice(0, 3).join(", ")} +${toList.length - 3} more`}
-                    </p>
-                    {selectedMessage.recipientCount != null && selectedMessage.recipientCount > 0 && (
-                      <span className="text-xs text-slate-600">({selectedMessage.recipientCount} total)</span>
-                    )}
-                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    To: {toList.length === 0 ? "—" : toList.length <= 3 ? toList.join(", ") : `${toList.slice(0, 3).join(", ")} +${toList.length - 3} more`}
+                    {selectedMessage.recipientCount != null && selectedMessage.recipientCount > 0 && <span className="text-slate-600 ml-1">({selectedMessage.recipientCount} total)</span>}
+                  </p>
                   <p className="text-xs text-slate-600 mt-0.5">{new Date(selectedMessage.createdAt).toLocaleString()}</p>
                 </div>
-
                 {selectedMessage.recipientType && (
-                  <div className="flex-shrink-0">
-                    {selectedMessage.recipientType === "all" && (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-blue-900/40 text-blue-400 border border-blue-700/30">
-                        <Users className="w-2.5 h-2.5" /> All Users
-                      </span>
-                    )}
-                    {selectedMessage.recipientType === "premium" && (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-yellow-900/40 text-yellow-400 border border-yellow-700/30">
-                        <Crown className="w-2.5 h-2.5" /> Premium
-                      </span>
-                    )}
-                    {selectedMessage.recipientType === "custom" && (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-purple-900/40 text-purple-400 border border-purple-700/30">
-                        <Edit3 className="w-2.5 h-2.5" /> Custom
-                      </span>
-                    )}
-                    {selectedMessage.recipientType === "specific" && (
-                      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-white/10">
-                        <AtSign className="w-2.5 h-2.5" /> Specific
-                      </span>
-                    )}
-                  </div>
+                  <span className="flex-shrink-0 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border bg-white/5 text-slate-400 border-white/10">
+                    {selectedMessage.recipientType === "all" ? <><Users className="w-2.5 h-2.5" /> All</>
+                      : selectedMessage.recipientType === "premium" ? <><Crown className="w-2.5 h-2.5" /> Premium</>
+                      : selectedMessage.recipientType === "custom" ? <><Edit3 className="w-2.5 h-2.5" /> Custom</>
+                      : <><AtSign className="w-2.5 h-2.5" /> Specific</>}
+                  </span>
                 )}
               </div>
-
-              {/* Body */}
-              <div className="prose-sm prose-invert max-w-none">
+              <div className="space-y-1">
                 {selectedMessage.bodyText
                   ? selectedMessage.bodyText.split("\n").map((line, i) => (
-                    <p key={i} className="text-slate-300 text-sm leading-relaxed mb-1">
-                      {line || <br />}
-                    </p>
+                    <p key={i} className="text-slate-300 text-sm leading-relaxed">{line || <br />}</p>
                   ))
                   : <p className="text-slate-500 text-sm italic">No body content</p>}
               </div>
@@ -682,90 +673,160 @@ export default function EmailPage() {
         )}
       </div>
 
-      {/* ── New Mailbox Modal ── */}
-      {showNewMailbox && (
+      {/* ═══════════════════════════════════════════
+          MODALS
+      ═══════════════════════════════════════════ */}
+
+      {/* Create Mailbox */}
+      {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-[#1a1a1a] border border-white/10 rounded-2xl w-full max-w-sm shadow-2xl">
+          <div className="bg-[#1a1a1a] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
-              <div className="flex items-center gap-2">
-                <MailPlus className="w-4 h-4 text-pink-400" />
-                <h3 className="text-sm font-semibold text-white">New Mailbox</h3>
-              </div>
-              <button onClick={() => setShowNewMailbox(false)} className="text-slate-500 hover:text-white transition">
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2"><MailPlus className="w-4 h-4 text-pink-400" /><h3 className="text-sm font-semibold text-white">New Mailbox</h3></div>
+              <button onClick={() => setShowCreate(false)} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
             </div>
-            <div className="p-5 space-y-3">
+            <div className="p-5 space-y-4 overflow-y-auto">
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Display Name</label>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={e => setNewName(e.target.value)}
-                  placeholder="Announcements"
-                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-                />
+                <input type="text" value={cName} onChange={e => setCName(e.target.value)} placeholder="Support"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
-                <input
-                  type="email"
-                  value={newAddress}
-                  onChange={e => setNewAddress(e.target.value)}
-                  placeholder="announcements@svify.com"
-                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50 font-mono"
-                />
+                <input type="email" value={cAddress}
+                  onChange={e => { setCAddress(e.target.value); setCAddrError(""); }}
+                  onBlur={() => { if (cAddress && !validateEmail(cAddress)) setCAddrError("Invalid format — use user@domain.com"); }}
+                  placeholder="support@yourhost.com"
+                  className={`w-full bg-white/5 border rounded-lg px-3 py-2 text-sm outline-none font-mono placeholder:text-slate-600 text-white focus:border-pink-500/50 ${cAddrError ? "border-red-500/50" : "border-white/10"}`} />
+                {cAddrError && <p className="text-xs text-red-400 mt-1">{cAddrError}</p>}
+                <p className="text-[10px] text-slate-600 mt-1">Examples: support@host.com · email.host@host.com</p>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><KeyRound className="w-3 h-3" /> Password <span className="text-slate-600">(optional)</span></label>
+                <div className="flex items-center gap-1.5">
+                  <input type={cShowPass ? "text" : "password"} value={cPassword} onChange={e => setCPassword(e.target.value)} placeholder="Mailbox password…" autoComplete="new-password"
+                    className="flex-1 bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+                  <button onClick={() => setCShowPass(v => !v)} className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white transition">
+                    {cShowPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <PasswordStrength password={cPassword} />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><HardDrive className="w-3 h-3" /> Storage Limit (MB)</label>
+                <input type="number" value={cStorageLimit} onChange={e => setCStorageLimit(e.target.value)} min={50} max={50000} step={50} placeholder="500"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block">Description <span className="text-slate-600">(optional)</span></label>
-                <input
-                  type="text"
-                  value={newDesc}
-                  onChange={e => setNewDesc(e.target.value)}
-                  placeholder="For platform announcements"
-                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
-                />
+                <input type="text" value={cDesc} onChange={e => setCDesc(e.target.value)} placeholder="For customer support inquiries"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
             </div>
             <div className="flex justify-end gap-2 px-5 pb-5">
-              <button onClick={() => setShowNewMailbox(false)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
-              <button
-                onClick={handleCreateMailbox}
-                disabled={creatingMailbox || !newName.trim() || !newAddress.trim()}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-medium transition disabled:opacity-50"
-              >
-                {creatingMailbox ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-                Create
+              <button onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
+              <button onClick={handleCreateMailbox} disabled={creating || !cName.trim() || !cAddress.trim()}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-medium transition disabled:opacity-50">
+                {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Create
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Delete Mailbox Confirm ── */}
+      {/* Edit Mailbox */}
+      {editMailbox && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-[#1a1a1a] border border-white/10 rounded-2xl w-full max-w-md shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
+              <div className="flex items-center gap-2"><Edit3 className="w-4 h-4 text-pink-400" /><h3 className="text-sm font-semibold text-white">Edit Mailbox</h3></div>
+              <button onClick={() => setEditMailbox(null)} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block">Display Name</label>
+                <input type="text" value={eName} onChange={e => setEName(e.target.value)} placeholder="Support"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
+                <input type="email" value={eAddress}
+                  onChange={e => { setEAddress(e.target.value); setEAddrError(""); }}
+                  onBlur={() => { if (eAddress && !validateEmail(eAddress)) setEAddrError("Invalid format — use user@domain.com"); }}
+                  className={`w-full bg-white/5 border rounded-lg px-3 py-2 text-sm outline-none font-mono text-white focus:border-pink-500/50 ${eAddrError ? "border-red-500/50" : "border-white/10"}`} />
+                {eAddrError && <p className="text-xs text-red-400 mt-1">{eAddrError}</p>}
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><HardDrive className="w-3 h-3" /> Storage Limit (MB)</label>
+                <input type="number" value={eStorage} onChange={e => setEStorage(e.target.value)} min={50} max={50000} step={50}
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 mb-1.5 block">Description</label>
+                <input type="text" value={eDesc} onChange={e => setEDesc(e.target.value)} placeholder="Optional description"
+                  className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 px-5 pb-5">
+              <button onClick={() => setEditMailbox(null)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
+              <button onClick={handleEditMailbox} disabled={editing}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-medium transition disabled:opacity-50">
+                {editing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Password */}
+      {resetMailbox && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="bg-[#1a1a1a] border border-white/10 rounded-2xl w-full max-w-sm shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/5">
+              <div className="flex items-center gap-2"><KeyRound className="w-4 h-4 text-blue-400" /><h3 className="text-sm font-semibold text-white">Reset Password</h3></div>
+              <button onClick={() => setResetMailbox(null)} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5">
+              <p className="text-xs text-slate-500 mb-4">Set a new password for <span className="text-white font-mono">{resetMailbox.address}</span></p>
+              <div className="flex items-center gap-1.5 mb-1">
+                <input type={rShowPass ? "text" : "password"} value={rPassword} onChange={e => setRPassword(e.target.value)}
+                  placeholder="New password…" autoComplete="new-password"
+                  className="flex-1 bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500/50" />
+                <button onClick={() => setRShowPass(v => !v)} className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white transition">
+                  {rShowPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <PasswordStrength password={rPassword} />
+            </div>
+            <div className="flex justify-end gap-2 px-5 pb-5">
+              <button onClick={() => setResetMailbox(null)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
+              <button onClick={handleResetPassword} disabled={resetting || rPassword.length < 6}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition disabled:opacity-50">
+                {resetting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />} Update Password
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Mailbox Confirm */}
       {deleteMailboxId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-[#1a1a1a] border border-white/10 rounded-2xl w-full max-w-sm shadow-2xl p-6">
             <div className="flex items-start gap-3 mb-4">
               <div className="w-9 h-9 rounded-full bg-red-900/40 flex items-center justify-center flex-shrink-0">
-                <Trash2 className="w-4 h-4 text-red-400" />
+                <AlertTriangle className="w-4 h-4 text-red-400" />
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-white mb-1">Delete Mailbox?</h3>
-                <p className="text-xs text-slate-400">
-                  All messages in <span className="text-white font-mono">{mailboxes.find(m => m.id === deleteMailboxId)?.address}</span> will be permanently deleted.
-                </p>
+                <p className="text-xs text-slate-400">All messages in <span className="text-white font-mono">{mailboxes.find(m => m.id === deleteMailboxId)?.address}</span> will be permanently deleted. This cannot be undone.</p>
               </div>
             </div>
             <div className="flex justify-end gap-2">
               <button onClick={() => setDeleteMailboxId(null)} className="px-4 py-2 rounded-lg bg-white/5 text-slate-400 text-sm hover:text-white transition">Cancel</button>
-              <button
-                onClick={handleDeleteMailbox}
-                disabled={deletingMailbox}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition disabled:opacity-50"
-              >
-                {deletingMailbox ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                Delete
+              <button onClick={handleDeleteMailbox} disabled={deleting}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition disabled:opacity-50">
+                {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />} Delete
               </button>
             </div>
           </div>
