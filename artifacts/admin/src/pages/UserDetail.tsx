@@ -465,25 +465,42 @@ export default function UserDetail() {
           </>}
         </div>
 
-        <div className="flex items-center gap-5 mt-4 flex-wrap">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isPremium}
-              onChange={e => setIsPremium(e.target.checked)}
-              className="w-4 h-4 rounded accent-emerald-500"
-            />
-            <span className="text-sm text-slate-300 flex items-center gap-1.5"><Crown className="w-3.5 h-3.5 text-yellow-400" /> Premium</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={emailVerified}
-              onChange={e => setEmailVerified(e.target.checked)}
-              className="w-4 h-4 rounded accent-emerald-500"
-            />
-            <span className="text-sm text-slate-300 flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Email Verified</span>
-          </label>
+        <div className="flex items-center gap-3 mt-4 flex-wrap">
+          {/* Premium toggle */}
+          <button
+            type="button"
+            onClick={() => setIsPremium(v => !v)}
+            className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all duration-200 cursor-pointer select-none ${
+              isPremium
+                ? "bg-yellow-500/10 border-yellow-500/30 text-yellow-300"
+                : "bg-white/5 border-white/10 text-slate-400 hover:border-white/20"
+            }`}
+          >
+            <Crown className={`w-4 h-4 transition-colors ${isPremium ? "text-yellow-400" : "text-slate-500"}`} />
+            <span className="text-sm font-medium">Premium</span>
+            {/* pill toggle */}
+            <span className={`relative inline-flex w-9 h-5 rounded-full transition-colors duration-200 ${isPremium ? "bg-yellow-500" : "bg-white/10"}`}>
+              <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${isPremium ? "translate-x-4" : "translate-x-0"}`} />
+            </span>
+          </button>
+
+          {/* Email Verified toggle */}
+          <button
+            type="button"
+            onClick={() => setEmailVerified(v => !v)}
+            className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border transition-all duration-200 cursor-pointer select-none ${
+              emailVerified
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-white/5 border-white/10 text-slate-400 hover:border-white/20"
+            }`}
+          >
+            <CheckCircle2 className={`w-4 h-4 transition-colors ${emailVerified ? "text-emerald-400" : "text-slate-500"}`} />
+            <span className="text-sm font-medium">Email Verified</span>
+            {/* pill toggle */}
+            <span className={`relative inline-flex w-9 h-5 rounded-full transition-colors duration-200 ${emailVerified ? "bg-emerald-500" : "bg-white/10"}`}>
+              <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${emailVerified ? "translate-x-4" : "translate-x-0"}`} />
+            </span>
+          </button>
         </div>
 
         <button
