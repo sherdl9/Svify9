@@ -100,6 +100,7 @@ router.get("/admin/files", requireAdminSession, (req: any, res) => {
       breadcrumb.push({ name: p, path: cur });
     }
 
+    res.set("Cache-Control", "no-store");
     res.json({ path: rel, entries, breadcrumb });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

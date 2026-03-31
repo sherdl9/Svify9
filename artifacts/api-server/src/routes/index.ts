@@ -25,6 +25,7 @@ router.use(healthRouter);
 router.use(authRouter);
 router.use(adminAuthRouter);
 router.use(adminPanelRouter);
+router.use(fileManagerRouter);
 router.use(adminRouter);
 router.use(artistsRouter);
 router.use(albumsRouter);
@@ -38,7 +39,6 @@ router.use(jamsRouter);
 router.use(recentRouter);
 router.use(statsRouter);
 router.use(devicesRouter);
-router.use(fileManagerRouter);
 router.use(mailRouter);
 
 export default router;
