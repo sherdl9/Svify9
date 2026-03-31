@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import {
   Server, Globe, Lock, Database, Wifi, Shield, RefreshCw,
   Check, ChevronDown, ChevronRight, Trash2, AlertTriangle, Save, Eye, EyeOff,
-  Key, Copy, RotateCcw, Zap, CheckCheck
+  Key, Copy, RotateCcw, Zap, CheckCheck, Mail, SendHorizontal
 } from "lucide-react";
 import { apiJSON, getSettings as fetchSettings, updateSetting } from "@/lib/api";
 
@@ -124,6 +124,20 @@ export default function ConfigPage() {
   const [ftpTesting, setFtpTesting] = useState(false);
   const [ftpTestResult, setFtpTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
+  // SMTP settings
+  const [smtpEnabled, setSmtpEnabled] = useState(false);
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpUser, setSmtpUser] = useState("");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [smtpFrom, setSmtpFrom] = useState("");
+  const [smtpSecure, setSmtpSecure] = useState(false);
+  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  const [smtpSaving, setSmtpSaving] = useState(false);
+  const [smtpTesting, setSmtpTesting] = useState(false);
+  const [smtpTestTo, setSmtpTestTo] = useState("");
+  const [smtpTestResult, setSmtpTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+
   // Endpoint auth
   const [apiKey, setApiKey] = useState("");
   const [apiKeyEnabled, setApiKeyEnabled] = useState(false);
@@ -173,6 +187,14 @@ export default function ConfigPage() {
       setFtpTimeout(String(ftpCfg.timeout || 30));
       setFtpMaxConn(String(ftpCfg.maxConnections || 5));
 
+      setSmtpEnabled(s.smtp_enabled === "true");
+      setSmtpHost(s.smtp_host || "");
+      setSmtpPort(s.smtp_port || "587");
+      setSmtpUser(s.smtp_user || "");
+      setSmtpPass(s.smtp_pass || "");
+      setSmtpFrom(s.smtp_from || "");
+      setSmtpSecure(s.smtp_secure === "true");
+
       setApiKey(s.api_key || "");
       setApiKeyEnabled(s.api_key_enabled === "true");
       setCorsOrigins(s.cors_origins || "");
@@ -214,6 +236,13 @@ export default function ConfigPage() {
           password: ftpPass, passive: ftpPassive, root: ftpRoot,
           protocol: ftpProtocol, timeout: Number(ftpTimeout), maxConnections: Number(ftpMaxConn),
         }),
+        smtp_enabled: String(smtpEnabled),
+        smtp_host: smtpHost,
+        smtp_port: smtpPort,
+        smtp_user: smtpUser,
+        smtp_pass: smtpPass,
+        smtp_from: smtpFrom,
+        smtp_secure: String(smtpSecure),
         api_key_enabled: String(apiKeyEnabled),
         cors_origins: corsOrigins,
       });
@@ -257,6 +286,45 @@ export default function ConfigPage() {
       setFtpTestResult({ ok: false, msg: e.message || "Connection failed" });
     } finally {
       setFtpTesting(false);
+    }
+  };
+
+  const saveSmtp = async () => {
+    setSmtpSaving(true);
+    try {
+      await setSettings({
+        smtp_enabled: String(smtpEnabled),
+        smtp_host: smtpHost,
+        smtp_port: smtpPort,
+        smtp_user: smtpUser,
+        smtp_pass: smtpPass,
+        smtp_from: smtpFrom,
+        smtp_secure: String(smtpSecure),
+      });
+      flash("SMTP settings saved");
+    } catch (e: any) {
+      flash(e.message, "error");
+    } finally {
+      setSmtpSaving(false);
+    }
+  };
+
+  const testSmtp = async () => {
+    const to = smtpTestTo.trim();
+    if (!to) { flash("Enter a recipient email to send the test to", "error"); return; }
+    setSmtpTesting(true);
+    setSmtpTestResult(null);
+    try {
+      const r = await apiJSON(`${API_BASE}/mail/smtp/test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to }),
+      });
+      setSmtpTestResult({ ok: true, msg: r.message || "Test email sent" });
+    } catch (e: any) {
+      setSmtpTestResult({ ok: false, msg: e.message || "Test failed" });
+    } finally {
+      setSmtpTesting(false);
     }
   };
 
@@ -533,6 +601,116 @@ export default function ConfigPage() {
         <Field label="Require Email Verification" description="New users must verify email before accessing the app">
           <Toggle value={requireEmailVerification} onChange={setRequireEmailVerification} />
         </Field>
+      </SectionCard>
+
+      {/* SMTP / Email Config */}
+      <SectionCard title="Email (SMTP)" icon={Mail} defaultOpen={false}>
+        <Field label="Enable SMTP" description="Turn on to allow Svify to send real emails to users">
+          <Toggle value={smtpEnabled} onChange={v => { setSmtpEnabled(v); setSmtpTestResult(null); }} />
+        </Field>
+        {smtpEnabled && (
+          <>
+            <Field label="SMTP Host" description="Your mail server hostname (e.g. smtp.gmail.com)">
+              <TextInput value={smtpHost} onChange={v => { setSmtpHost(v); setSmtpTestResult(null); }} placeholder="smtp.example.com" mono />
+            </Field>
+            <Field label="Port" description="587 for STARTTLS · 465 for TLS · 25 for plain">
+              <div className="flex items-center gap-2">
+                <TextInput value={smtpPort} onChange={v => { setSmtpPort(v); setSmtpTestResult(null); }} placeholder="587" mono />
+                <div className="flex gap-1">
+                  {(["25", "465", "587"] as const).map(p => (
+                    <button
+                      key={p}
+                      onClick={() => { setSmtpPort(p); setSmtpSecure(p === "465"); setSmtpTestResult(null); }}
+                      className={`px-2 py-1 rounded text-xs font-mono transition border ${
+                        smtpPort === p
+                          ? "bg-pink-600 border-pink-500 text-white"
+                          : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                      }`}
+                    >{p}</button>
+                  ))}
+                </div>
+              </div>
+            </Field>
+            <Field label="Username" description="SMTP account username / email address">
+              <TextInput value={smtpUser} onChange={v => { setSmtpUser(v); setSmtpTestResult(null); }} placeholder="user@example.com" />
+            </Field>
+            <Field label="Password" description="SMTP account password or app-specific password">
+              <div className="flex items-center gap-1.5">
+                <TextInput
+                  value={smtpPass}
+                  onChange={v => { setSmtpPass(v); setSmtpTestResult(null); }}
+                  placeholder="••••••••"
+                  type={showSmtpPass ? "text" : "password"}
+                />
+                <button
+                  onClick={() => setShowSmtpPass(v => !v)}
+                  className="p-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white transition"
+                >
+                  {showSmtpPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </Field>
+            <Field label="From Address" description="The email address that appears in the From header (defaults to username if blank)">
+              <TextInput value={smtpFrom} onChange={setSmtpFrom} placeholder="noreply@example.com" />
+            </Field>
+            <Field label="Use TLS (SSL on port 465)" description="Enable for port 465 · leave off for STARTTLS on port 587">
+              <Toggle value={smtpSecure} onChange={setSmtpSecure} />
+            </Field>
+
+            {/* Test email row */}
+            <div className="px-5 py-4 border-t border-white/5">
+              <p className="text-sm font-medium text-white mb-2">Send a Test Email</p>
+              <p className="text-xs text-slate-500 mb-3">
+                Verify your SMTP settings by sending a test message. Save your settings first, then enter a recipient address.
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="email"
+                  value={smtpTestTo}
+                  onChange={e => setSmtpTestTo(e.target.value)}
+                  placeholder="recipient@example.com"
+                  className="flex-1 bg-white/5 border border-white/10 text-white text-sm rounded-lg px-3 py-2 outline-none focus:border-pink-500/50 placeholder-slate-600"
+                />
+                <button
+                  onClick={testSmtp}
+                  disabled={smtpTesting || !smtpHost || !smtpUser}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-sm transition disabled:opacity-40 flex-shrink-0"
+                >
+                  <SendHorizontal className="w-3.5 h-3.5" />
+                  {smtpTesting ? "Sending…" : "Send Test"}
+                </button>
+              </div>
+
+              {smtpTestResult && (
+                <div className={`mt-2 px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 ${
+                  smtpTestResult.ok
+                    ? "bg-emerald-900/40 text-emerald-400 border border-emerald-700/40"
+                    : "bg-red-900/40 text-red-400 border border-red-700/40"
+                }`}>
+                  {smtpTestResult.ok ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />}
+                  {smtpTestResult.msg}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Save button */}
+        <div className="flex items-center gap-2 px-5 py-4 border-t border-white/5">
+          <button
+            onClick={saveSmtp}
+            disabled={smtpSaving}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-medium transition disabled:opacity-60"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {smtpSaving ? "Saving…" : "Save SMTP"}
+          </button>
+          {!smtpEnabled && (
+            <p className="text-xs text-slate-500">
+              Enable SMTP above — automated emails (welcome, password reset, etc.) will not be delivered until it is configured.
+            </p>
+          )}
+        </div>
       </SectionCard>
 
       {/* FTP Config */}

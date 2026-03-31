@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { db, adminMailboxesTable, adminMailTable, usersTable, emailTemplatesTable } from "@workspace/db";
 import { eq, desc, and, count } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
+import { sendBulkMail, getSmtpConfig, testSmtpConnection } from "../lib/mailService";
 
 const router: IRouter = Router();
 
@@ -129,6 +130,40 @@ router.get("/admin/mail/messages/:id", requireAdmin, async (req, res): Promise<v
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
+// GET /api/admin/mail/smtp/status — check if SMTP is configured
+router.get("/admin/mail/smtp/status", requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const cfg = await getSmtpConfig();
+    if (!cfg) {
+      res.json({ configured: false, message: "SMTP is not configured. Go to Config → Email (SMTP) to set it up." });
+      return;
+    }
+    res.json({ configured: true, host: cfg.host, port: cfg.port, user: cfg.user, from: cfg.from });
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
+// POST /api/admin/mail/smtp/test — send a test email via SMTP
+router.post("/admin/mail/smtp/test", requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const { to } = req.body;
+    if (!to) { res.status(400).json({ error: "Recipient email (to) is required" }); return; }
+    const cfg = await getSmtpConfig();
+    if (!cfg) { res.status(400).json({ error: "SMTP is not configured", smtpMissing: true }); return; }
+    const connErr = await testSmtpConnection(cfg);
+    if (connErr) { res.status(400).json({ error: `SMTP connection failed: ${connErr}` }); return; }
+    const { sendMail } = await import("../lib/mailService");
+    const result = await sendMail({
+      from: cfg.from,
+      fromName: "Svify Admin",
+      to,
+      subject: "Svify SMTP Test",
+      text: "If you receive this email, your SMTP configuration is working correctly.",
+    });
+    if (!result.ok) { res.status(500).json({ error: result.error }); return; }
+    res.json({ ok: true, message: `Test email sent to ${to}` });
+  } catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+
 // POST /api/admin/mail/send — send announcement/promo to users
 router.post("/admin/mail/send", requireAdmin, async (req, res): Promise<void> => {
   try {
@@ -147,14 +182,48 @@ router.post("/admin/mail/send", requireAdmin, async (req, res): Promise<void> =>
     } else if (recipientType === "custom" && customEmails) {
       toAddresses = (customEmails as string).split(/[\n,;]+/).map((e: string) => e.trim()).filter(Boolean);
     }
-    const [sent] = await db.insert(adminMailTable).values({
-      id: uuid(), mailboxId, folder: "sent",
+
+    // ── Actually send via SMTP ──────────────────────────────────────────────
+    const smtpResult = await sendBulkMail({
+      mailbox: { address: mailbox.address, name: mailbox.name },
+      toAddresses,
+      subject,
+      bodyText: bodyText || undefined,
+      bodyHtml: bodyHtml || undefined,
+    });
+
+    // Record in DB
+    const folder = (smtpResult.smtpMissing || smtpResult.failed > 0) ? "drafts" : "sent";
+    const [record] = await db.insert(adminMailTable).values({
+      id: uuid(), mailboxId, folder,
       fromAddress: mailbox.address, fromName: mailbox.name,
       toAddresses: JSON.stringify(toAddresses),
       subject, bodyText: bodyText || null, bodyHtml: bodyHtml || null,
       isRead: true, recipientType, recipientCount: toAddresses.length,
     }).returning();
-    res.json({ ok: true, sent, recipientCount: toAddresses.length });
+
+    if (smtpResult.smtpMissing) {
+      res.status(400).json({
+        ok: false,
+        smtpMissing: true,
+        error: "SMTP is not configured — email was saved as a draft but not delivered. Go to Config → Email (SMTP) to set up your mail server.",
+        record,
+        recipientCount: toAddresses.length,
+      });
+      return;
+    }
+
+    if (!smtpResult.ok && smtpResult.error) {
+      res.status(500).json({
+        ok: false,
+        error: `SMTP error: ${smtpResult.error}`,
+        record,
+        recipientCount: toAddresses.length,
+      });
+      return;
+    }
+
+    res.json({ ok: true, record, recipientCount: toAddresses.length, sent: smtpResult.sent });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
