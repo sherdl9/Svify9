@@ -8,8 +8,8 @@
     "./schema": "./src/schema/index.ts"
   },
   "scripts": {
-    "push": "drizzle-kit push --config ./drizzle.config.ts && node dump.mjs",
-    "push-force": "drizzle-kit push --force --config ./drizzle.config.ts && node dump.mjs",
+    "push": "SQLITE_PATH=/home/runner/workspace/svify.db drizzle-kit push --config ./drizzle.config.ts && node dump.mjs",
+    "push-force": "SQLITE_PATH=/home/runner/workspace/svify.db drizzle-kit push --force --config ./drizzle.config.ts && node dump.mjs",
     "dump": "node dump.mjs"
   },
   "dependencies": {
