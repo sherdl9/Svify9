@@ -1,8 +1,8 @@
 import { Router, type IRouter } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable } from "@workspace/db";
-import { eq, desc, like, or, count } from "drizzle-orm";
+import { db, usersTable, sessionsTable, appSettingsTable, adminLogTable, recentlyPlayedTable, playlistsTable, friendshipsTable } from "@workspace/db";
+import { eq, desc, like, or, count, sql } from "drizzle-orm";
 import { requireAdmin } from "../middleware/requireAdmin";
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
@@ -131,6 +131,46 @@ router.get("/admin/users/:id", requireAdmin, async (req, res) => {
 
     const { passwordHash, resetToken, ...safeUser } = user;
     res.json({ ...safeUser, sessions });
+  } catch (err) {
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+// GET /api/admin/users/:id/activity
+router.get("/admin/users/:id/activity", requireAdmin, async (req, res) => {
+  try {
+    const userId = req.params.id as string;
+    const [user] = await db.select({ id: usersTable.id, warnCount: usersTable.warnCount, createdAt: usersTable.createdAt, lastSeenAt: usersTable.lastSeenAt })
+      .from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+    const [playCountRow] = await db.select({ total: count() }).from(recentlyPlayedTable).where(eq(recentlyPlayedTable.userId, userId));
+    const [playlistCountRow] = await db.select({ total: count() }).from(playlistsTable).where(eq(playlistsTable.userId, userId));
+    const [friendCountRow] = await db.select({ total: count() }).from(friendshipsTable)
+      .where(sql`(${friendshipsTable.requesterId} = ${userId} OR ${friendshipsTable.receiverId} = ${userId}) AND ${friendshipsTable.status} = 'accepted'`);
+
+    const recentlyPlayed = await db.select().from(recentlyPlayedTable)
+      .where(eq(recentlyPlayedTable.userId, userId))
+      .orderBy(desc(recentlyPlayedTable.playedAt))
+      .limit(20);
+
+    const adminLog = await db.select().from(adminLogTable)
+      .where(eq(adminLogTable.targetUserId, userId))
+      .orderBy(desc(adminLogTable.createdAt))
+      .limit(30);
+
+    res.json({
+      stats: {
+        playCount: playCountRow.total,
+        playlistCount: playlistCountRow.total,
+        friendCount: friendCountRow.total,
+        warnCount: user.warnCount,
+        memberSince: user.createdAt,
+        lastSeen: user.lastSeenAt,
+      },
+      recentlyPlayed,
+      adminLog,
+    });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
   }

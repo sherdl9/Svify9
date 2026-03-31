@@ -213,7 +213,7 @@ router.post("/admin/mail/send", requireAdmin, async (req, res): Promise<void> =>
       return;
     }
 
-    if (!smtpResult.ok && smtpResult.error) {
+    if (smtpResult.error) {
       res.status(500).json({
         ok: false,
         error: `SMTP error: ${smtpResult.error}`,

@@ -122,6 +122,12 @@ export async function getUser(id: string) {
   return res.json();
 }
 
+export async function getUserActivity(id: string) {
+  const res = await apiFetch(`/admin/users/${id}/activity`);
+  if (!res.ok) throw new Error("Failed to fetch user activity");
+  return res.json();
+}
+
 export async function updateUser(id: string, updates: Record<string, any>) {
   const res = await apiFetch(`/admin/users/${id}`, {
     method: "PATCH",

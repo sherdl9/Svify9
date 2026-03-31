@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { useAdminStore } from "@/store/useAdminStore";
-import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser } from "@/lib/api";
+import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser, getUserActivity } from "@/lib/api";
 import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
   User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon,
-  CheckCircle2, MailX, Eye, EyeOff, KeyRound
+  CheckCircle2, MailX, Eye, EyeOff, KeyRound,
+  Activity, Music2, Users2, ListMusic, History, ScrollText, Calendar, Shield, Pencil
 } from "lucide-react";
 
 interface SessionData {
@@ -105,6 +106,10 @@ export default function UserDetail() {
   const [emailVerified, setEmailVerified] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [showNewPass, setShowNewPass] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<"edit" | "activities">("edit");
+  const [activityData, setActivityData] = useState<any>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [suspensionReason, setSuspensionReason] = useState("");
   const [suspendedUntil, setSuspendedUntil] = useState("");
   const [warnReason, setWarnReason] = useState("");
@@ -147,6 +152,30 @@ export default function UserDetail() {
   };
 
   useEffect(() => { if (id) load(); }, [id]);
+
+  useEffect(() => {
+    if (activeTab === "activities" && id && !activityData) {
+      setActivityLoading(true);
+      getUserActivity(id)
+        .then(d => setActivityData(d))
+        .catch(() => {})
+        .finally(() => setActivityLoading(false));
+    }
+  }, [activeTab, id]);
+
+  const timeAgo = (date: string | number | null | undefined) => {
+    if (!date) return "—";
+    const d = new Date(date);
+    const diff = Date.now() - d.getTime();
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return `${days}d ago`;
+    return d.toLocaleDateString();
+  };
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 3000); };
 
@@ -342,9 +371,31 @@ export default function UserDetail() {
         </div>
       </div>
 
-      {/* Edit form */}
+      {/* Edit / Activities tabs */}
       <div className="bg-[#111] border border-white/5 rounded-xl p-5 mb-4">
-        <h2 className="text-sm font-semibold text-white mb-4">Edit Account</h2>
+        {/* Tab header */}
+        <div className="flex items-center gap-1 mb-5 border-b border-white/5 -mt-1 pb-0">
+          {([
+            { key: "edit", label: "Edit Account", icon: Pencil },
+            { key: "activities", label: "Activities", icon: Activity },
+          ] as const).map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                activeTab === key
+                  ? "border-emerald-500 text-emerald-400"
+                  : "border-transparent text-slate-500 hover:text-slate-300"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === "edit" && <>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="text-xs text-slate-400 mb-1.5 block">Display Name</label>
@@ -510,6 +561,122 @@ export default function UserDetail() {
         >
           {saving ? "Saving…" : "Save Changes"}
         </button>
+        </>}
+
+        {/* ── Activities Tab ─────────────────────────────────────── */}
+        {activeTab === "activities" && (
+          <div className="space-y-6">
+            {activityLoading && (
+              <div className="flex items-center justify-center py-12 text-slate-500 gap-2">
+                <RefreshCw className="w-4 h-4 animate-spin" /> Loading activity…
+              </div>
+            )}
+
+            {!activityLoading && activityData && (<>
+              {/* Stats row */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { icon: Music2, label: "Total Plays", value: activityData.stats.playCount, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20" },
+                  { icon: ListMusic, label: "Playlists", value: activityData.stats.playlistCount, color: "text-blue-400", bg: "bg-blue-500/10 border-blue-500/20" },
+                  { icon: Users2, label: "Friends", value: activityData.stats.friendCount, color: "text-purple-400", bg: "bg-purple-500/10 border-purple-500/20" },
+                  { icon: Shield, label: "Warnings", value: activityData.stats.warnCount, color: activityData.stats.warnCount > 0 ? "text-red-400" : "text-slate-400", bg: activityData.stats.warnCount > 0 ? "bg-red-500/10 border-red-500/20" : "bg-white/5 border-white/10" },
+                ].map(({ icon: Icon, label, value, color, bg }) => (
+                  <div key={label} className={`rounded-xl border px-4 py-3 flex flex-col gap-1 ${bg}`}>
+                    <div className="flex items-center gap-1.5">
+                      <Icon className={`w-3.5 h-3.5 ${color}`} />
+                      <span className="text-xs text-slate-500">{label}</span>
+                    </div>
+                    <span className={`text-2xl font-bold ${color}`}>{value}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Member info */}
+              <div className="flex flex-wrap gap-4 text-xs text-slate-500">
+                <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> Member since {activityData.stats.memberSince ? new Date(activityData.stats.memberSince).toLocaleDateString() : "—"}</span>
+                <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Last seen {timeAgo(activityData.stats.lastSeen)}</span>
+              </div>
+
+              {/* Recently Played */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1.5 mb-3">
+                  <History className="w-3.5 h-3.5" /> Recently Played
+                  <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/5 text-slate-500 font-normal normal-case tracking-normal">{activityData.recentlyPlayed.length}</span>
+                </h3>
+                {activityData.recentlyPlayed.length === 0 ? (
+                  <p className="text-xs text-slate-600 italic">No listening history yet</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    {activityData.recentlyPlayed.map((track: any) => (
+                      <div key={track.id} className="flex items-center gap-3 p-2 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/5 transition">
+                        {track.coverUrl ? (
+                          <img src={track.coverUrl} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                        ) : (
+                          <div className="w-8 h-8 rounded bg-white/5 flex items-center justify-center flex-shrink-0">
+                            <Music2 className="w-3.5 h-3.5 text-slate-600" />
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium text-white truncate">{track.songTitle}</p>
+                          <p className="text-xs text-slate-500 truncate">{track.artistName}</p>
+                        </div>
+                        <span className="text-xs text-slate-600 flex-shrink-0">{timeAgo(track.playedAt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Admin Action Log */}
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wide flex items-center gap-1.5 mb-3">
+                  <ScrollText className="w-3.5 h-3.5" /> Admin Log
+                  <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/5 text-slate-500 font-normal normal-case tracking-normal">{activityData.adminLog.length}</span>
+                </h3>
+                {activityData.adminLog.length === 0 ? (
+                  <p className="text-xs text-slate-600 italic">No admin actions recorded for this user</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                    {activityData.adminLog.map((entry: any) => {
+                      const details = (() => { try { return JSON.parse(entry.details || "{}"); } catch { return {}; } })();
+                      const actionColors: Record<string, string> = {
+                        warn_user: "text-yellow-400 bg-yellow-500/10 border-yellow-500/20",
+                        ban_user: "text-red-400 bg-red-500/10 border-red-500/20",
+                        update_user: "text-blue-400 bg-blue-500/10 border-blue-500/20",
+                        delete_user: "text-red-400 bg-red-500/10 border-red-500/20",
+                        create_user: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
+                        revoke_sessions: "text-orange-400 bg-orange-500/10 border-orange-500/20",
+                      };
+                      const style = actionColors[entry.action] || "text-slate-400 bg-white/5 border-white/10";
+                      return (
+                        <div key={entry.id} className="flex items-start gap-3 p-2.5 rounded-lg bg-white/[0.02] border border-white/5">
+                          <span className={`text-xs font-semibold px-2 py-0.5 rounded-md border flex-shrink-0 mt-0.5 ${style}`}>
+                            {entry.action.replace(/_/g, " ")}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            {Object.keys(details).length > 0 && (
+                              <p className="text-xs text-slate-500 truncate" title={JSON.stringify(details)}>
+                                {Object.entries(details).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                              </p>
+                            )}
+                            <div className="flex items-center gap-3 mt-0.5">
+                              {entry.ipAddress && <span className="text-xs text-slate-600 font-mono">{entry.ipAddress}</span>}
+                              <span className="text-xs text-slate-600">{timeAgo(entry.createdAt)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>)}
+
+            {!activityLoading && !activityData && (
+              <p className="text-xs text-slate-600 py-6 text-center">Failed to load activity data</p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Actions */}
