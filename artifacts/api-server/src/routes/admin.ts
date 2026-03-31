@@ -399,6 +399,35 @@ router.post("/admin/db/vacuum", requireAdmin, async (req, res) => {
   }
 });
 
+// POST /api/admin/ftp/test — test FTP/FTPS/SFTP connection
+router.post("/admin/ftp/test", requireAdmin, async (req, res) => {
+  const { host, port, user, password, passive, protocol } = req.body;
+  if (!host || !user) {
+    return res.status(400).json({ error: "Host and username are required" });
+  }
+  try {
+    if (protocol === "sftp") {
+      return res.status(400).json({ error: "SFTP test not supported server-side; verify your SSH credentials manually." });
+    }
+    const { Client } = await import("basic-ftp") as any;
+    const client = new Client(10000);
+    client.ftp.verbose = false;
+    await client.access({
+      host,
+      port: Number(port) || 21,
+      user,
+      password,
+      secure: protocol === "ftps",
+      secureOptions: protocol === "ftps" ? { rejectUnauthorized: false } : undefined,
+    });
+    const list = await client.list("/");
+    client.close();
+    res.json({ ok: true, message: `Connected — ${list.length} item(s) at root` });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || "Connection failed" });
+  }
+});
+
 // GET /api/admin/stats — quick overview
 router.get("/admin/stats", requireAdmin, async (req, res) => {
   try {

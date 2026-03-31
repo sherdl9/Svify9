@@ -117,6 +117,12 @@ export default function ConfigPage() {
   const [ftpPass, setFtpPass] = useState("");
   const [ftpPassive, setFtpPassive] = useState(true);
   const [ftpRoot, setFtpRoot] = useState("/");
+  const [ftpProtocol, setFtpProtocol] = useState("ftp");
+  const [ftpTimeout, setFtpTimeout] = useState("30");
+  const [ftpMaxConn, setFtpMaxConn] = useState("5");
+  const [ftpSaving, setFtpSaving] = useState(false);
+  const [ftpTesting, setFtpTesting] = useState(false);
+  const [ftpTestResult, setFtpTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
   // Endpoint auth
   const [apiKey, setApiKey] = useState("");
@@ -163,6 +169,9 @@ export default function ConfigPage() {
       setFtpPass(ftpCfg.password || "");
       setFtpPassive(ftpCfg.passive !== false);
       setFtpRoot(ftpCfg.root || "/");
+      setFtpProtocol(ftpCfg.protocol || "ftp");
+      setFtpTimeout(String(ftpCfg.timeout || 30));
+      setFtpMaxConn(String(ftpCfg.maxConnections || 5));
 
       setApiKey(s.api_key || "");
       setApiKeyEnabled(s.api_key_enabled === "true");
@@ -203,6 +212,7 @@ export default function ConfigPage() {
         ftp_config: JSON.stringify({
           host: ftpHost, port: Number(ftpPort), user: ftpUser,
           password: ftpPass, passive: ftpPassive, root: ftpRoot,
+          protocol: ftpProtocol, timeout: Number(ftpTimeout), maxConnections: Number(ftpMaxConn),
         }),
         api_key_enabled: String(apiKeyEnabled),
         cors_origins: corsOrigins,
@@ -212,6 +222,41 @@ export default function ConfigPage() {
       flash(e.message, "error");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const ftpConfig = () => ({
+    host: ftpHost, port: Number(ftpPort), user: ftpUser,
+    password: ftpPass, passive: ftpPassive, root: ftpRoot,
+    protocol: ftpProtocol, timeout: Number(ftpTimeout), maxConnections: Number(ftpMaxConn),
+  });
+
+  const saveFtp = async () => {
+    setFtpSaving(true);
+    try {
+      await updateSetting("ftp_config", JSON.stringify(ftpConfig()));
+      flash("FTP settings saved");
+    } catch (e: any) {
+      flash(e.message, "error");
+    } finally {
+      setFtpSaving(false);
+    }
+  };
+
+  const testFtp = async () => {
+    setFtpTesting(true);
+    setFtpTestResult(null);
+    try {
+      const r = await apiJSON(`${API_BASE}/ftp/test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ftpConfig()),
+      });
+      setFtpTestResult({ ok: true, msg: r.message });
+    } catch (e: any) {
+      setFtpTestResult({ ok: false, msg: e.message || "Connection failed" });
+    } finally {
+      setFtpTesting(false);
     }
   };
 
@@ -492,29 +537,86 @@ export default function ConfigPage() {
 
       {/* FTP Config */}
       <SectionCard title="FTP Server" icon={Wifi} defaultOpen={false}>
-        <Field label="FTP Host" description="Hostname or IP address of the FTP server">
-          <TextInput value={ftpHost} onChange={setFtpHost} placeholder="ftp.example.com" mono />
+        <Field label="Protocol" description="Connection protocol to use">
+          <div className="flex gap-1.5">
+            {(["ftp", "ftps", "sftp"] as const).map(p => (
+              <button
+                key={p}
+                onClick={() => {
+                  setFtpProtocol(p);
+                  setFtpPort(p === "ftps" ? "990" : p === "sftp" ? "22" : "21");
+                  setFtpTestResult(null);
+                }}
+                className={`px-3 py-1 rounded-lg text-xs font-mono font-semibold uppercase transition border ${
+                  ftpProtocol === p
+                    ? "bg-pink-600 border-pink-500 text-white"
+                    : "bg-white/5 border-white/10 text-slate-400 hover:text-white"
+                }`}
+              >{p}</button>
+            ))}
+          </div>
         </Field>
-        <Field label="FTP Port" description="Port number (default: 21)">
-          <TextInput value={ftpPort} onChange={setFtpPort} placeholder="21" mono />
+        <Field label="Host" description="Hostname or IP address of the server">
+          <TextInput value={ftpHost} onChange={v => { setFtpHost(v); setFtpTestResult(null); }} placeholder="ftp.example.com" mono />
         </Field>
-        <Field label="Username" description="FTP account username">
-          <TextInput value={ftpUser} onChange={setFtpUser} placeholder="ftpuser" />
+        <Field label="Port" description={`Default: ${ftpProtocol === "ftps" ? "990" : ftpProtocol === "sftp" ? "22" : "21"}`}>
+          <TextInput value={ftpPort} onChange={setFtpPort} placeholder={ftpProtocol === "ftps" ? "990" : ftpProtocol === "sftp" ? "22" : "21"} mono />
         </Field>
-        <Field label="Password" description="FTP account password">
+        <Field label="Username" description="Account username for authentication">
+          <TextInput value={ftpUser} onChange={v => { setFtpUser(v); setFtpTestResult(null); }} placeholder="ftpuser" />
+        </Field>
+        <Field label="Password" description="Account password">
           <div className="flex items-center gap-1.5">
-            <TextInput value={ftpPass} onChange={setFtpPass} placeholder="••••••••" type={showFtpPass ? "text" : "password"} />
+            <TextInput value={ftpPass} onChange={v => { setFtpPass(v); setFtpTestResult(null); }} placeholder="••••••••" type={showFtpPass ? "text" : "password"} />
             <button onClick={() => setShowFtpPass(v => !v)} className="p-1.5 rounded-lg bg-white/5 text-slate-400 hover:text-white transition">
               {showFtpPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
           </div>
         </Field>
-        <Field label="Root Directory" description="FTP root path for file access">
+        <Field label="Root Directory" description="Remote path to treat as the root for file access">
           <TextInput value={ftpRoot} onChange={setFtpRoot} placeholder="/" mono />
         </Field>
-        <Field label="Passive Mode" description="Use passive (PASV) mode for FTP connections">
+        <Field label="Connection Timeout" description="Seconds to wait before timing out">
+          <TextInput value={ftpTimeout} onChange={setFtpTimeout} placeholder="30" mono />
+        </Field>
+        <Field label="Max Connections" description="Maximum simultaneous FTP connections allowed">
+          <TextInput value={ftpMaxConn} onChange={setFtpMaxConn} placeholder="5" mono />
+        </Field>
+        <Field label="Passive Mode" description="Use PASV mode — recommended for most firewalls">
           <Toggle value={ftpPassive} onChange={setFtpPassive} />
         </Field>
+
+        {/* Test result banner */}
+        {ftpTestResult && (
+          <div className={`mx-5 mb-3 px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-2 ${
+            ftpTestResult.ok
+              ? "bg-emerald-900/40 text-emerald-400 border border-emerald-700/40"
+              : "bg-red-900/40 text-red-400 border border-red-700/40"
+          }`}>
+            {ftpTestResult.ok ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <span className="flex-shrink-0">✕</span>}
+            {ftpTestResult.msg}
+          </div>
+        )}
+
+        {/* Action buttons */}
+        <div className="flex items-center gap-2 px-5 py-4 border-t border-white/5">
+          <button
+            onClick={testFtp}
+            disabled={ftpTesting || !ftpHost || !ftpUser}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-sm transition disabled:opacity-40"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            {ftpTesting ? "Testing…" : "Test Connection"}
+          </button>
+          <button
+            onClick={saveFtp}
+            disabled={ftpSaving}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-sm font-medium transition disabled:opacity-60"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {ftpSaving ? "Saving…" : "Save FTP"}
+          </button>
+        </div>
       </SectionCard>
 
       {/* Database Maintenance */}
