@@ -176,6 +176,18 @@ router.get("/admin/users/:id/activity", requireAdmin, async (req, res) => {
       .orderBy(desc(adminLogTable.createdAt))
       .limit(30);
 
+    const playlists = await db.select({
+      id: playlistsTable.id,
+      name: playlistsTable.name,
+      coverUrl: playlistsTable.coverUrl,
+      description: playlistsTable.description,
+      isPublic: playlistsTable.isPublic,
+      createdAt: playlistsTable.createdAt,
+    }).from(playlistsTable)
+      .where(eq(playlistsTable.userId, userId))
+      .orderBy(desc(playlistsTable.createdAt))
+      .limit(50);
+
     res.json({
       stats: {
         playCount: playCountRow.total,
@@ -186,6 +198,7 @@ router.get("/admin/users/:id/activity", requireAdmin, async (req, res) => {
         lastSeen: user.lastSeenAt,
       },
       recentlyPlayed,
+      playlists,
       adminLog,
     });
   } catch (err) {
@@ -624,7 +637,7 @@ router.get("/admin/users/:id/friends", requireAdmin, async (req, res) => {
       avatarUrl: usersTable.avatarUrl,
       email: usersTable.email,
       isPremium: usersTable.isPremium,
-      isBanned: usersTable.isBanned,
+      status: usersTable.status,
       createdAt: usersTable.createdAt,
     }).from(usersTable).where(inArray(usersTable.id, friendIds));
 

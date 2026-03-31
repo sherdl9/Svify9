@@ -49,7 +49,7 @@ interface FriendUser {
   avatarUrl: string | null;
   email: string;
   isPremium: boolean;
-  isBanned: boolean;
+  status: string;
   createdAt: string | null;
   friendsSince: string | null;
 }
@@ -144,7 +144,6 @@ export default function UserDetail() {
 
   const openFriends = async () => {
     setFriendsOpen(true);
-    if (friendsList.length > 0) return;
     setFriendsLoading(true);
     try {
       const data = await getUserFriends(id!);
@@ -153,6 +152,10 @@ export default function UserDetail() {
       setFriendsLoading(false);
     }
   };
+
+  const [playsOpen, setPlaysOpen] = useState(false);
+  const [playlistsOpen, setPlaylistsOpen] = useState(false);
+  const [warningsOpen, setWarningsOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -597,26 +600,43 @@ export default function UserDetail() {
           )}
 
           {!activityLoading && activityData && (<>
-              {/* Stats row */}
+              {/* Stats row — all cards clickable */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  { icon: Music2, label: "Total Plays", value: activityData.stats.playCount, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20" },
-                  { icon: ListMusic, label: "Playlists", value: activityData.stats.playlistCount, color: "text-blue-400", bg: "bg-blue-500/10 border-blue-500/20" },
-                  { icon: Shield, label: "Warnings", value: activityData.stats.warnCount, color: activityData.stats.warnCount > 0 ? "text-red-400" : "text-slate-400", bg: activityData.stats.warnCount > 0 ? "bg-red-500/10 border-red-500/20" : "bg-white/5 border-white/10" },
-                ].map(({ icon: Icon, label, value, color, bg }) => (
-                  <div key={label} className={`rounded-xl border px-4 py-3 flex flex-col gap-1 ${bg}`}>
-                    <div className="flex items-center gap-1.5">
-                      <Icon className={`w-3.5 h-3.5 ${color}`} />
-                      <span className="text-xs text-slate-500">{label}</span>
-                    </div>
-                    <span className={`text-2xl font-bold ${color}`}>{value}</span>
+                {/* Total Plays */}
+                <button onClick={() => setPlaysOpen(true)} className="rounded-xl border px-4 py-3 flex flex-col gap-1 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20 transition text-left group">
+                  <div className="flex items-center gap-1.5">
+                    <Music2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-xs text-slate-500">Total Plays</span>
                   </div>
-                ))}
-                {/* Friends — clickable */}
-                <button
-                  onClick={openFriends}
-                  className="rounded-xl border px-4 py-3 flex flex-col gap-1 bg-purple-500/10 border-purple-500/20 hover:bg-purple-500/20 transition text-left group"
-                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold text-emerald-400">{activityData.stats.playCount}</span>
+                    <span className="text-xs text-emerald-400/60 group-hover:text-emerald-400 transition">View →</span>
+                  </div>
+                </button>
+                {/* Playlists */}
+                <button onClick={() => setPlaylistsOpen(true)} className="rounded-xl border px-4 py-3 flex flex-col gap-1 bg-blue-500/10 border-blue-500/20 hover:bg-blue-500/20 transition text-left group">
+                  <div className="flex items-center gap-1.5">
+                    <ListMusic className="w-3.5 h-3.5 text-blue-400" />
+                    <span className="text-xs text-slate-500">Playlists</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-bold text-blue-400">{activityData.stats.playlistCount}</span>
+                    <span className="text-xs text-blue-400/60 group-hover:text-blue-400 transition">View →</span>
+                  </div>
+                </button>
+                {/* Warnings */}
+                <button onClick={() => setWarningsOpen(true)} className={`rounded-xl border px-4 py-3 flex flex-col gap-1 transition text-left group ${activityData.stats.warnCount > 0 ? "bg-red-500/10 border-red-500/20 hover:bg-red-500/20" : "bg-white/5 border-white/10 hover:bg-white/10"}`}>
+                  <div className="flex items-center gap-1.5">
+                    <Shield className={`w-3.5 h-3.5 ${activityData.stats.warnCount > 0 ? "text-red-400" : "text-slate-400"}`} />
+                    <span className="text-xs text-slate-500">Warnings</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-2xl font-bold ${activityData.stats.warnCount > 0 ? "text-red-400" : "text-slate-400"}`}>{activityData.stats.warnCount}</span>
+                    <span className={`text-xs transition ${activityData.stats.warnCount > 0 ? "text-red-400/60 group-hover:text-red-400" : "text-slate-600 group-hover:text-slate-400"}`}>View →</span>
+                  </div>
+                </button>
+                {/* Friends */}
+                <button onClick={openFriends} className="rounded-xl border px-4 py-3 flex flex-col gap-1 bg-purple-500/10 border-purple-500/20 hover:bg-purple-500/20 transition text-left group">
                   <div className="flex items-center gap-1.5">
                     <Users2 className="w-3.5 h-3.5 text-purple-400" />
                     <span className="text-xs text-slate-500">Friends</span>
@@ -866,6 +886,148 @@ export default function UserDetail() {
           </div>
         )}
       </div>
+
+      {/* Total Plays modal */}
+      {playsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setPlaysOpen(false)} />
+          <div className="relative bg-[#1a1a2e] border border-white/10 rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <Music2 className="w-4 h-4 text-emerald-400" />
+                <span className="font-semibold text-white text-sm">
+                  Recent Plays
+                  <span className="ml-2 text-xs text-slate-500 font-normal">{activityData.stats.playCount} total</span>
+                </span>
+              </div>
+              <button onClick={() => setPlaysOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 transition"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="overflow-y-auto flex-1 px-2 py-2">
+              {(!activityData.recentlyPlayed || activityData.recentlyPlayed.length === 0) ? (
+                <div className="flex flex-col items-center justify-center py-10 text-slate-600">
+                  <Music2 className="w-8 h-8 mb-2 opacity-30" />
+                  <p className="text-sm">No plays recorded yet</p>
+                </div>
+              ) : activityData.recentlyPlayed.map((track: any) => (
+                <div key={track.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/5 transition">
+                  {track.coverUrl ? (
+                    <img src={track.coverUrl} alt="" className="w-9 h-9 rounded-md object-cover flex-shrink-0" />
+                  ) : (
+                    <div className="w-9 h-9 rounded-md bg-emerald-600/20 flex items-center justify-center flex-shrink-0">
+                      <Music2 className="w-4 h-4 text-emerald-400" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-white truncate">{track.songTitle || "Unknown"}</p>
+                    <p className="text-xs text-slate-500 truncate">{track.artistName || "Unknown artist"}</p>
+                  </div>
+                  <span className="text-xs text-slate-600 whitespace-nowrap flex-shrink-0">{track.playedAt ? new Date(track.playedAt).toLocaleString() : "—"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Playlists modal */}
+      {playlistsOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setPlaylistsOpen(false)} />
+          <div className="relative bg-[#1a1a2e] border border-white/10 rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <ListMusic className="w-4 h-4 text-blue-400" />
+                <span className="font-semibold text-white text-sm">
+                  Playlists
+                  <span className="ml-2 text-xs text-slate-500 font-normal">{activityData.stats.playlistCount} total</span>
+                </span>
+              </div>
+              <button onClick={() => setPlaylistsOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 transition"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="overflow-y-auto flex-1 px-2 py-2">
+              {(!activityData.playlists || activityData.playlists.length === 0) ? (
+                <div className="flex flex-col items-center justify-center py-10 text-slate-600">
+                  <ListMusic className="w-8 h-8 mb-2 opacity-30" />
+                  <p className="text-sm">No playlists yet</p>
+                </div>
+              ) : activityData.playlists.map((pl: any) => (
+                <div key={pl.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/5 transition">
+                  {pl.coverUrl ? (
+                    <img src={pl.coverUrl} alt="" className="w-9 h-9 rounded-md object-cover flex-shrink-0" />
+                  ) : (
+                    <div className="w-9 h-9 rounded-md bg-blue-600/20 flex items-center justify-center flex-shrink-0">
+                      <ListMusic className="w-4 h-4 text-blue-400" />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-medium text-white truncate">{pl.name}</p>
+                      {pl.isPublic === 0 || pl.isPublic === false ? (
+                        <span className="text-[10px] text-slate-500 border border-white/10 px-1.5 py-0.5 rounded-full">Private</span>
+                      ) : (
+                        <span className="text-[10px] text-blue-400 border border-blue-500/20 px-1.5 py-0.5 rounded-full">Public</span>
+                      )}
+                    </div>
+                    {pl.description && <p className="text-xs text-slate-500 truncate">{pl.description}</p>}
+                  </div>
+                  <span className="text-xs text-slate-600 whitespace-nowrap flex-shrink-0">{pl.createdAt ? new Date(pl.createdAt).toLocaleDateString() : "—"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Warnings modal */}
+      {warningsOpen && (() => {
+        const warns = (activityData.adminLog || []).filter((e: any) => e.action === "warn_user");
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setWarningsOpen(false)} />
+            <div className="relative bg-[#1a1a2e] border border-white/10 rounded-2xl w-full max-w-lg max-h-[80vh] flex flex-col shadow-2xl">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-red-400" />
+                  <span className="font-semibold text-white text-sm">
+                    Warnings
+                    <span className="ml-2 text-xs text-slate-500 font-normal">{activityData.stats.warnCount} total</span>
+                  </span>
+                </div>
+                <button onClick={() => setWarningsOpen(false)} className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 transition"><X className="w-4 h-4" /></button>
+              </div>
+              <div className="overflow-y-auto flex-1 px-3 py-3">
+                {warns.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-10 text-slate-600">
+                    <ShieldAlert className="w-8 h-8 mb-2 opacity-30" />
+                    <p className="text-sm">No warnings recorded</p>
+                  </div>
+                ) : warns.map((w: any) => {
+                  const details = (() => { try { return JSON.parse(w.details || "{}"); } catch { return {}; } })();
+                  return (
+                    <div key={w.id} className="p-3 rounded-xl bg-red-500/5 border border-red-500/10 mb-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          {details.reason && <p className="text-sm text-white font-medium mb-1">"{details.reason}"</p>}
+                          <div className="flex items-center gap-3 flex-wrap">
+                            {w.adminUsername && (
+                              <span className="flex items-center gap-1 text-xs text-indigo-400">
+                                <Shield className="w-3 h-3" />{w.adminUsername}
+                              </span>
+                            )}
+                            {w.ipAddress && <span className="text-xs text-slate-600 font-mono">{w.ipAddress}</span>}
+                            <span className="text-xs text-slate-500">{w.createdAt ? new Date(w.createdAt).toLocaleString() : "—"}</span>
+                          </div>
+                        </div>
+                        <span className="text-xs text-red-400 border border-red-500/20 bg-red-500/10 px-2 py-0.5 rounded-full flex-shrink-0">Warning #{details.warnCount ?? "?"}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Friends modal */}
       {friendsOpen && (
