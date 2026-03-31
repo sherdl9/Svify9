@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
-import { X, UserPlus, Search, Check, Music2, Users, Loader2 } from "lucide-react";
+import { X, UserPlus, Search, Check, Music2, Users, Loader2, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   useFriends, useSearchUsers, useSendFriendRequest, useCancelFriendRequest,
@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useSocial";
 import { useJamStore } from "@/store/useJamStore";
 import { usePlayerStore } from "@/store/usePlayerStore";
+import { useSocialStore } from "@/store/useSocialStore";
 import type { FriendUser } from "@/hooks/useSocial";
 
 interface Props {
@@ -100,12 +101,12 @@ function AddFriendSection({
   onViewProfile: (username: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  // Map of userId → friendshipId for sent-but-not-yet-accepted requests
   const [sentMap, setSentMap] = useState<Map<string, number>>(new Map());
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
   const { results, loading, search } = useSearchUsers();
   const { send, loading: sending, error } = useSendFriendRequest();
   const cancelRequest = useCancelFriendRequest();
+  const { addPendingSent, removePendingSent } = useSocialStore();
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleInput = (v: string) => {
@@ -115,11 +116,20 @@ function AddFriendSection({
   };
 
   const handleSend = async (userId: string) => {
+    const u = results.find(r => r.id === userId);
     const result = await send(userId);
     if (result !== false) {
-      // result is a positive friendship ID, or -1 for an already-existing request
       if (result > 0) {
         setSentMap(prev => new Map([...prev, [userId, result]]));
+        if (u) {
+          addPendingSent({
+            id: u.id,
+            username: u.username,
+            displayName: u.displayName || u.username,
+            avatarUrl: u.avatarUrl,
+            friendshipId: result,
+          });
+        }
       }
       onAdded();
     }
@@ -130,6 +140,7 @@ function AddFriendSection({
     if (!friendshipId || friendshipId < 0) return;
     setCancellingIds(prev => new Set([...prev, userId]));
     await cancelRequest(friendshipId);
+    removePendingSent(userId);
     setSentMap(prev => {
       const next = new Map(prev);
       next.delete(userId);
@@ -223,10 +234,35 @@ export default function FriendActivityPanel({ open, onClose }: Props) {
   const { jam: currentJam } = useCurrentJam(open);
   const currentSong = usePlayerStore(s => s.currentSong);
   const { playSong } = usePlayerStore();
+  const { pendingSent, removePendingSent, pruneFriends } = useSocialStore();
+  const cancelRequest = useCancelFriendRequest();
 
   const [, navigate] = useLocation();
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [jamLoading, setJamLoading] = useState(false);
+  const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
+
+  // Auto-prune pending entries that became actual friends
+  useEffect(() => {
+    if (friends.length > 0) {
+      pruneFriends(friends.map(f => f.id));
+    }
+  }, [friends, pruneFriends]);
+
+  const pendingList = Object.values(pendingSent).filter(
+    p => !friends.some(f => f.id === p.id)
+  );
+
+  const handleCancelPending = async (userId: string, friendshipId: number) => {
+    setCancellingIds(prev => new Set([...prev, userId]));
+    await cancelRequest(friendshipId);
+    removePendingSent(userId);
+    setCancellingIds(prev => {
+      const next = new Set(prev);
+      next.delete(userId);
+      return next;
+    });
+  };
 
   const handleViewProfile = (username: string) => {
     onClose();
@@ -354,6 +390,49 @@ export default function FriendActivityPanel({ open, onClose }: Props) {
             </div>
           )}
         </div>
+
+        {/* Pending sent requests */}
+        {pendingList.length > 0 && (
+          <div className={online.length || offline.length ? "mb-3" : ""}>
+            <p className="px-4 pb-1 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+              Pending — {pendingList.length}
+            </p>
+            {pendingList.map(p => (
+              <div
+                key={p.id}
+                className="flex items-center gap-3 px-4 py-3 hover:bg-white/5 transition group rounded-lg"
+              >
+                <button
+                  onClick={() => { onClose(); navigate(`/${encodeURIComponent(p.username)}`); }}
+                  className="relative flex-shrink-0 focus:outline-none"
+                >
+                  <Avatar url={p.avatarUrl} name={p.displayName || p.username} />
+                  <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-[#121212] bg-yellow-400" />
+                </button>
+                <div className="flex-1 min-w-0">
+                  <button
+                    onClick={() => { onClose(); navigate(`/${encodeURIComponent(p.username)}`); }}
+                    className="text-sm font-semibold text-foreground truncate max-w-full hover:underline focus:outline-none text-left"
+                  >
+                    {p.displayName || p.username}
+                  </button>
+                  <div className="flex items-center gap-1 mt-0.5">
+                    <Clock className="w-3 h-3 text-yellow-400" />
+                    <span className="text-xs text-yellow-400">Request sent</span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleCancelPending(p.id, p.friendshipId)}
+                  disabled={cancellingIds.has(p.id)}
+                  title="Cancel request"
+                  className="opacity-0 group-hover:opacity-100 flex items-center gap-1 px-2.5 py-1 border border-white/20 text-muted-foreground text-xs rounded-full hover:border-red-400/50 hover:text-red-400 transition disabled:opacity-40"
+                >
+                  {cancellingIds.has(p.id) ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Online friends */}
         {online.length > 0 && (

@@ -11,6 +11,7 @@ import {
   useCancelFriendRequest,
 } from "@/hooks/useSocial";
 import { useAuthStore } from "@/store/useAuthStore";
+import { useSocialStore } from "@/store/useSocialStore";
 import { useState } from "react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -47,6 +48,7 @@ export default function UserPublicProfile() {
   const [, navigate] = useLocation();
   const { user } = useAuthStore();
   const myId = user?.id;
+  const { addPendingSent, removePendingSent } = useSocialStore();
 
   const { data, loading, error, refresh } = useUserProfileByUsername(username ?? null);
   const { send, loading: sending } = useSendFriendRequest();
@@ -77,9 +79,18 @@ export default function UserPublicProfile() {
   ].filter(s => !!s.href) : [];
 
   const handleAddFriend = async () => {
-    if (!profileId) return;
+    if (!profileId || !profile) return;
     setActionLoading(true);
-    await send(profileId);
+    const result = await send(profileId);
+    if (result && result > 0) {
+      addPendingSent({
+        id: profileId,
+        username: profile.username,
+        displayName: profile.displayName || profile.username,
+        avatarUrl: profile.avatarUrl,
+        friendshipId: result,
+      });
+    }
     await refresh();
     setActionLoading(false);
   };
@@ -87,6 +98,7 @@ export default function UserPublicProfile() {
   const handleRemoveFriend = async () => {
     if (!profileId) return;
     setActionLoading(true);
+    removePendingSent(profileId);
     await removeFriend(profileId);
     await refresh();
     setActionLoading(false);
@@ -95,6 +107,7 @@ export default function UserPublicProfile() {
   const handleCancelRequest = async () => {
     if (!friendshipId) return;
     setActionLoading(true);
+    if (profileId) removePendingSent(profileId);
     await cancelRequest(friendshipId);
     await refresh();
     setActionLoading(false);
