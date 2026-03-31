@@ -119,24 +119,27 @@ export default function EmailPage() {
   const [userOptions, setUserOptions] = useState<UserOption[]>([]);
   const [sending, setSending] = useState(false);
 
+  // Auto-detected domain
+  const [detectedDomain, setDetectedDomain] = useState<string>("");
+
   // Create mailbox modal
   const [showCreate, setShowCreate] = useState(false);
   const [cName, setCName] = useState("");
-  const [cAddress, setCAddress] = useState("");
+  const [cLocal, setCLocal] = useState("");
   const [cPassword, setCPassword] = useState("");
   const [cShowPass, setCShowPass] = useState(false);
   const [cStorageLimit, setCStorageLimit] = useState("500");
   const [cDesc, setCDesc] = useState("");
-  const [cAddrError, setCAddrError] = useState("");
+  const [cLocalError, setCLocalError] = useState("");
   const [creating, setCreating] = useState(false);
 
   // Edit mailbox modal
   const [editMailbox, setEditMailbox] = useState<Mailbox | null>(null);
   const [eName, setEName] = useState("");
-  const [eAddress, setEAddress] = useState("");
+  const [eLocal, setELocal] = useState("");
   const [eDesc, setEDesc] = useState("");
   const [eStorage, setEStorage] = useState("");
-  const [eAddrError, setEAddrError] = useState("");
+  const [eLocalError, setELocalError] = useState("");
   const [editing, setEditing] = useState(false);
 
   // Reset password modal
@@ -172,7 +175,10 @@ export default function EmailPage() {
     finally { setLoadingMessages(false); }
   }, [selectedMailboxId, folder]);
 
-  useEffect(() => { loadMailboxes(); }, []);
+  useEffect(() => {
+    loadMailboxes();
+    apiJSON(`${API}/domain`).then((d: { domain: string }) => setDetectedDomain(d.domain)).catch(() => {});
+  }, []);
   useEffect(() => { if (view !== "mailboxes") loadMessages(); }, [selectedMailboxId, folder]);
 
   const openMessage = async (msg: Message) => {
@@ -234,46 +240,49 @@ export default function EmailPage() {
   };
 
   const handleCreateMailbox = async () => {
-    setCAddrError("");
-    if (!cName.trim() || !cAddress.trim()) { flash("Name and address are required", "error"); return; }
-    if (!validateEmail(cAddress)) { setCAddrError("Invalid email format (e.g. user@domain.com)"); return; }
+    setCLocalError("");
+    if (!cName.trim() || !cLocal.trim()) { flash("Name and username are required", "error"); return; }
+    if (!/^[a-zA-Z0-9._%+\-]+$/.test(cLocal)) { setCLocalError("Only letters, numbers, dots, underscores, hyphens and + allowed"); return; }
     if (cPassword && cPassword.length < 6) { flash("Password must be at least 6 characters", "error"); return; }
+    const address = `${cLocal.toLowerCase().trim()}@${detectedDomain}`;
     setCreating(true);
     try {
       const mb: Mailbox = await apiJSON(`${API}/mailboxes`, {
         method: "POST",
-        body: JSON.stringify({ name: cName, address: cAddress, description: cDesc, password: cPassword || undefined, storageLimitMb: Number(cStorageLimit) || 500 }),
+        body: JSON.stringify({ name: cName, address, description: cDesc, password: cPassword || undefined, storageLimitMb: Number(cStorageLimit) || 500 }),
       });
       setMailboxes(prev => [...prev, mb]);
       setSelectedMailboxId(mb.id);
-      setCName(""); setCAddress(""); setCPassword(""); setCDesc(""); setCStorageLimit("500");
+      setCName(""); setCLocal(""); setCPassword(""); setCDesc(""); setCStorageLimit("500");
       setShowCreate(false);
       flash(`Mailbox "${mb.address}" created`);
     } catch (e: any) {
-      if (e.message.includes("already exists")) setCAddrError("This email address is already in use");
+      if (e.message.includes("already exists")) setCLocalError("This username is already taken on this domain");
       else flash(e.message, "error");
     } finally { setCreating(false); }
   };
 
   const openEdit = (mb: Mailbox) => {
-    setEditMailbox(mb); setEName(mb.name); setEAddress(mb.address); setEDesc(mb.description || ""); setEStorage(String(mb.storageLimitMb)); setEAddrError("");
+    const local = mb.address.split("@")[0] ?? mb.address;
+    setEditMailbox(mb); setEName(mb.name); setELocal(local); setEDesc(mb.description || ""); setEStorage(String(mb.storageLimitMb)); setELocalError("");
   };
 
   const handleEditMailbox = async () => {
     if (!editMailbox) return;
-    setEAddrError("");
-    if (!validateEmail(eAddress)) { setEAddrError("Invalid email format"); return; }
+    setELocalError("");
+    if (!/^[a-zA-Z0-9._%+\-]+$/.test(eLocal)) { setELocalError("Only letters, numbers, dots, underscores, hyphens and + allowed"); return; }
+    const address = `${eLocal.toLowerCase().trim()}@${detectedDomain}`;
     setEditing(true);
     try {
       const mb: Mailbox = await apiJSON(`${API}/mailboxes/${editMailbox.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ name: eName, address: eAddress, description: eDesc, storageLimitMb: Number(eStorage) }),
+        body: JSON.stringify({ name: eName, address, description: eDesc, storageLimitMb: Number(eStorage) }),
       });
       setMailboxes(prev => prev.map(m => m.id === mb.id ? mb : m));
       setEditMailbox(null);
       flash("Mailbox updated");
     } catch (e: any) {
-      if (e.message.includes("already exists")) setEAddrError("This email address is already in use");
+      if (e.message.includes("already exists")) setELocalError("This username is already taken on this domain");
       else flash(e.message, "error");
     } finally { setEditing(false); }
   };
@@ -692,14 +701,21 @@ export default function EmailPage() {
                   className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
-                <input type="email" value={cAddress}
-                  onChange={e => { setCAddress(e.target.value); setCAddrError(""); }}
-                  onBlur={() => { if (cAddress && !validateEmail(cAddress)) setCAddrError("Invalid format — use user@domain.com"); }}
-                  placeholder="support@yourhost.com"
-                  className={`w-full bg-white/5 border rounded-lg px-3 py-2 text-sm outline-none font-mono placeholder:text-slate-600 text-white focus:border-pink-500/50 ${cAddrError ? "border-red-500/50" : "border-white/10"}`} />
-                {cAddrError && <p className="text-xs text-red-400 mt-1">{cAddrError}</p>}
-                <p className="text-[10px] text-slate-600 mt-1">Examples: support@host.com · email.host@host.com</p>
+                <label className="text-xs text-slate-400 mb-1.5 block">Email Username</label>
+                <div className={`flex items-center bg-white/5 border rounded-lg overflow-hidden focus-within:border-pink-500/50 ${cLocalError ? "border-red-500/50" : "border-white/10"}`}>
+                  <input
+                    type="text"
+                    value={cLocal}
+                    onChange={e => { setCLocal(e.target.value.toLowerCase().replace(/\s/g, "")); setCLocalError(""); }}
+                    placeholder="support"
+                    className="flex-1 bg-transparent px-3 py-2 text-sm font-mono text-white placeholder:text-slate-600 outline-none min-w-0"
+                  />
+                  <div className="flex items-center px-2 border-l border-white/10 bg-white/3 text-slate-400 text-sm font-mono whitespace-nowrap select-none">
+                    @{detectedDomain || "…"}
+                  </div>
+                </div>
+                {cLocalError && <p className="text-xs text-red-400 mt-1">{cLocalError}</p>}
+                <p className="text-[10px] text-slate-600 mt-1">Domain is automatically set from your server configuration</p>
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><KeyRound className="w-3 h-3" /> Password <span className="text-slate-600">(optional)</span></label>
@@ -749,12 +765,20 @@ export default function EmailPage() {
                   className="w-full bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50" />
               </div>
               <div>
-                <label className="text-xs text-slate-400 mb-1.5 block">Email Address</label>
-                <input type="email" value={eAddress}
-                  onChange={e => { setEAddress(e.target.value); setEAddrError(""); }}
-                  onBlur={() => { if (eAddress && !validateEmail(eAddress)) setEAddrError("Invalid format — use user@domain.com"); }}
-                  className={`w-full bg-white/5 border rounded-lg px-3 py-2 text-sm outline-none font-mono text-white focus:border-pink-500/50 ${eAddrError ? "border-red-500/50" : "border-white/10"}`} />
-                {eAddrError && <p className="text-xs text-red-400 mt-1">{eAddrError}</p>}
+                <label className="text-xs text-slate-400 mb-1.5 block">Email Username</label>
+                <div className={`flex items-center bg-white/5 border rounded-lg overflow-hidden focus-within:border-pink-500/50 ${eLocalError ? "border-red-500/50" : "border-white/10"}`}>
+                  <input
+                    type="text"
+                    value={eLocal}
+                    onChange={e => { setELocal(e.target.value.toLowerCase().replace(/\s/g, "")); setELocalError(""); }}
+                    className="flex-1 bg-transparent px-3 py-2 text-sm font-mono text-white outline-none min-w-0"
+                  />
+                  <div className="flex items-center px-2 border-l border-white/10 bg-white/3 text-slate-400 text-sm font-mono whitespace-nowrap select-none">
+                    @{detectedDomain || "…"}
+                  </div>
+                </div>
+                {eLocalError && <p className="text-xs text-red-400 mt-1">{eLocalError}</p>}
+                <p className="text-[10px] text-slate-600 mt-1">Domain is fixed by server configuration</p>
               </div>
               <div>
                 <label className="text-xs text-slate-400 mb-1.5 block flex items-center gap-1.5"><HardDrive className="w-3 h-3" /> Storage Limit (MB)</label>

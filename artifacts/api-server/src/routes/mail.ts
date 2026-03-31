@@ -7,8 +7,24 @@ import { requireAdmin } from "../middleware/requireAdmin";
 const router: IRouter = Router();
 
 const EMAIL_RE = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/;
+const LOCAL_RE = /^[a-zA-Z0-9._%+\-]+$/;
 
 function uuid() { return crypto.randomUUID(); }
+
+function detectDomain(req: any): string {
+  // 1. Replit-provided canonical domain (most reliable)
+  if (process.env.REPLIT_DEV_DOMAIN) return process.env.REPLIT_DEV_DOMAIN;
+  // 2. REPLIT_DOMAINS (comma-separated, take first)
+  if (process.env.REPLIT_DOMAINS) return process.env.REPLIT_DOMAINS.split(",")[0].trim();
+  // 3. Request Host header (strip port)
+  const host = (req.headers["x-forwarded-host"] || req.headers.host || "") as string;
+  return host.replace(/:\d+$/, "") || "localhost";
+}
+
+// GET /api/admin/mail/domain
+router.get("/admin/mail/domain", requireAdmin, (req, res) => {
+  res.json({ domain: detectDomain(req) });
+});
 
 async function mailboxWithStats(mb: any) {
   const [{ total }] = await db.select({ total: count() }).from(adminMailTable).where(eq(adminMailTable.mailboxId, mb.id));
