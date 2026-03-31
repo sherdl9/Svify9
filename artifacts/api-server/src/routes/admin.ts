@@ -142,7 +142,7 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
     const id = req.params.id as string;
     const {
       displayName, username, email, avatarUrl, isPremium, status, suspensionReason, suspendedUntil,
-      role, warnCount, resetPassword,
+      role, warnCount, resetPassword, newPassword,
     } = req.body;
 
     const updates: Partial<typeof usersTable.$inferInsert> = {};
@@ -168,6 +168,15 @@ router.patch("/admin/users/:id", requireAdmin, async (req, res) => {
         updates.suspensionReason = null;
         updates.suspendedUntil = null;
       }
+    }
+
+    if (newPassword) {
+      if (newPassword.length < 6) {
+        res.status(400).json({ error: "Password must be at least 6 characters" });
+        return;
+      }
+      updates.passwordHash = await bcrypt.hash(newPassword, 12);
+      changes.passwordChanged = true;
     }
 
     if (resetPassword) {

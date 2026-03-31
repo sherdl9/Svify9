@@ -4,7 +4,7 @@ import { getUser, updateUser, deleteUser, revokeUserSessions, warnUser } from "@
 import {
   ArrowLeft, Crown, Ban, ShieldAlert, LogOut, Trash2, RefreshCw, Check, X,
   User, Globe, Monitor, AlertTriangle, Smartphone, Laptop, MapPin, Clock, Link as LinkIcon,
-  CheckCircle2, MailX
+  CheckCircle2, MailX, Eye, EyeOff, KeyRound
 } from "lucide-react";
 
 interface SessionData {
@@ -100,6 +100,8 @@ export default function UserDetail() {
   const [email, setEmail] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [emailVerified, setEmailVerified] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [showNewPass, setShowNewPass] = useState(false);
   const [suspensionReason, setSuspensionReason] = useState("");
   const [suspendedUntil, setSuspendedUntil] = useState("");
   const [warnReason, setWarnReason] = useState("");
@@ -149,11 +151,13 @@ export default function UserDetail() {
     setSaving(true);
     try {
       const updates: any = { isPremium, role, status, displayName, username, email, avatarUrl, emailVerified };
+      if (newPassword.trim()) updates.newPassword = newPassword.trim();
       if (status === "suspended") {
         updates.suspensionReason = suspensionReason;
         updates.suspendedUntil = suspendedUntil || null;
       }
       await updateUser(id!, updates);
+      setNewPassword("");
       flash("Changes saved successfully");
       await load();
     } catch (e: any) {
@@ -401,6 +405,34 @@ export default function UserDetail() {
                 className="flex-1 bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-emerald-500/50 font-mono text-xs"
               />
             </div>
+          </div>
+
+          {/* New password */}
+          <div className="md:col-span-2">
+            <label className="text-xs text-slate-400 mb-1.5 flex items-center gap-1.5">
+              <KeyRound className="w-3 h-3" /> New Password
+              <span className="text-slate-600 font-normal">(leave blank to keep current)</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type={showNewPass ? "text" : "password"}
+                value={newPassword}
+                onChange={e => setNewPassword(e.target.value)}
+                placeholder="Enter new password…"
+                autoComplete="new-password"
+                className="flex-1 bg-white/5 border border-white/10 text-white placeholder:text-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:border-pink-500/50"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPass(v => !v)}
+                className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white transition"
+              >
+                {showNewPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+            {newPassword.length > 0 && newPassword.length < 6 && (
+              <p className="text-xs text-red-400 mt-1">Must be at least 6 characters</p>
+            )}
           </div>
 
           {status === "suspended" && <>
